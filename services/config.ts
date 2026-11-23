@@ -2,6 +2,7 @@
 
 declare const API_URL: string
 declare const STATEMENT_API: string
+declare const AEON_API: string
 declare const STATEMENT_SUMMARISED_PATH: string
 declare const VEND_URL: string
 declare const MPESA_URL: string
@@ -20,6 +21,10 @@ export function getApiUrl(): string {
 
 export function getStatementApi(): string {
   return normalizeBaseUrl(STATEMENT_API)
+}
+
+export function getAeonApi(): string {
+  return normalizeBaseUrl(AEON_API)
 }
 
 export function getStatementSummarisedPath(): string {
@@ -57,8 +62,9 @@ export function getVendOperatorId(): string {
  */
 export type ServiceVersion = 'v1' | 'v2'
 
-export function getServiceVersion(_domain?: string): ServiceVersion {
+export function getServiceVersion(domain?: string): ServiceVersion {
   const runtime = (globalThis as any).__NUXT_RUNTIME__ || {}
-  const version = runtime.API_SERVICE_VERSION || runtime.apiServiceVersion
+  const domainKey = domain ? `API_SERVICE_VERSION_${domain.toUpperCase()}` : ''
+  const version = (domainKey && runtime[domainKey]) || runtime.API_SERVICE_VERSION || runtime.apiServiceVersion
   return version === 'v2' ? 'v2' : 'v1'
 }
