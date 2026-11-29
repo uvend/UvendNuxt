@@ -24,7 +24,7 @@ export async function listCustomers(params: {
   limit?: number
   search?: string
 } = {}) {
-  return authFetch(`${customerApiBase()}customer`, {
+  const response: any = await authFetch(`${customerApiBase()}customer`, {
     method: 'GET',
     query: {
       page: params.page ?? 1,
@@ -32,6 +32,23 @@ export async function listCustomers(params: {
       search: params.search ?? '',
     },
   })
+
+  // CUSTOMER_API returns { status: 'success', data: [{ uniqueidentification, ... }] }.
+  // Also accept { items: [...] } / bare arrays; always expose `items` with a stable `id`.
+  const rows: any[] = Array.isArray(response)
+    ? response
+    : Array.isArray(response?.items)
+      ? response.items
+      : Array.isArray(response?.data)
+        ? response.data
+        : []
+
+  const items = rows.map((row) => ({
+    ...row,
+    id: row?.id ?? row?.uniqueidentification ?? row?.uniqueIdentification,
+  }))
+
+  return { ...(response && !Array.isArray(response) ? response : {}), items }
 }
 
 export async function getCustomerMeterInstallationList(customerUnique: string | number) {

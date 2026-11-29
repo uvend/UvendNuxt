@@ -65,6 +65,12 @@
                             </tr>
                         </thead>
                         <tbody>
+                            <tr v-if="!isLoading && displayedMeters.length === 0">
+                                <td colspan="5" class="py-10 px-6 text-center text-gray-500">
+                                    No meters found for this customer in the selected period.
+                                    Try another customer (e.g. search <span class="font-medium text-gray-700">Kammiesberg</span>) or widen the date range.
+                                </td>
+                            </tr>
                             <tr v-for="meter in displayedMeters" :key="meter.meterNumber" class="border-b border-gray-100 hover:bg-blue-50/50 cursor-pointer transition-all duration-200 group" @click="navigateTo(`/my/${$route.params.customer_id}/meters/${meter.installationUniqueId || meter.meterinstallationuniqueid || meter.meterinstallationuniqueid}`)">
                                 <td class="py-4 px-6 text-sm font-medium text-gray-900 group-hover:text-gray-700">
                                     <div class="flex items-center gap-2">

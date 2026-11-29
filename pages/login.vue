@@ -148,17 +148,20 @@ export default{
             try{
                 const { result, credentials } = await authService.validateUser(this.username, this.password)
 
-                localStorage.setItem('user',btoa(result))
-                localStorage.setItem('token',result.token)
+                // ValidateUser (current): Basic credentials + userInfo.userType ("Administration"|"Customer")
+                // Future identity login may return result.token + result.actor ("admin"|"Customer")
+                localStorage.setItem('user', btoa(JSON.stringify(result)))
+                localStorage.setItem('token', result?.token || credentials)
 
-                const userType = result.actor;
+                const userType = result?.actor || result?.userInfo?.userType
+                const role = String(userType || '').toLowerCase()
 
-                if(userType === 'Customer'){
+                if (role === 'customer') {
                     const customerId = result?.userInfo?.userParent?.uniqueIdentification
                     if (!customerId) {
                         this.$toast({
                             title: 'Customer login unavailable',
-                            description: 'Login response is missing customer identity. Customer portal login is not supported on this branch until the new auth flow lands.',
+                            description: 'Login response is missing customer identity.',
                             variant: "destructive"
                         });
                         return;
@@ -166,11 +169,17 @@ export default{
                     localStorage.setItem('customer', customerId);
                     return navigateTo(`/my/${customerId}/dashboard`)
                 }
-                
-                if(userType == "admin"){
-                    localStorage.setItem('customer','admin');
-                    return navigateTo('');
+
+                if (role === 'admin' || role === 'administration') {
+                    localStorage.setItem('customer', 'admin');
+                    return navigateTo('/')
                 }
+
+                this.$toast({
+                    title: 'Login succeeded but role is unsupported',
+                    description: `Unrecognized user type: ${userType ?? 'missing'}`,
+                    variant: "destructive"
+                });
 
             }catch(e){
                 this.$toast({

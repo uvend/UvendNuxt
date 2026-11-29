@@ -45,9 +45,10 @@ export default {
                     limit: 100,
                     search: this.search
                 })
-                this.customers = result.items
+                this.customers = result?.items ?? []
             } catch (error) {
                 console.error('Error fetching customers:', error)
+                this.customers = []
             } finally {
                 this.isLoading = false
             }
