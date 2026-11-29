@@ -31,10 +31,15 @@
                          @input="debouncedSearch"
                      />
                  </div>
-                <!-- <Button class="flex">
-                    Download Report
-                    <Icon name="lucide:printer"/>
-                </Button> -->
+                <Button
+                    @click="downloadMeterStatement"
+                    :disabled="isGeneratingPDF || !meterNumber"
+                    class="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm hover:shadow-md transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                    <Icon v-if="!isGeneratingPDF" name="lucide:eye" class="w-4 h-4" />
+                    <Icon v-else name="lucide:loader-2" class="w-4 h-4 animate-spin" />
+                    {{ isGeneratingPDF ? 'Generating PDF...' : (meterNumber ? `Print and Preview Statement (${meterNumber})` : 'Print and Preview Statement') }}
+                </Button>
              </div>
 
              <!-- Transaction Table View -->
@@ -245,6 +250,10 @@
                     </Button>
                 </div>
 
+                <p v-if="meterNumber" class="mb-6 text-xs text-gray-500">
+                    Statement download uses meter {{ meterNumber }} for the selected date range.
+                </p>
+
                 <!-- Action Buttons -->
                  <div class="flex gap-2">
                      <Button variant="outline" @click="clearFilters" class="flex-1">
@@ -438,6 +447,95 @@ const tenantNameInput = ref('')
 const tenantEmailInput = ref('')
 const isTenantDialogOpen = ref(false)
 const tenantUpdateLoading = ref(false)
+const isGeneratingPDF = ref(false)
+
+/** YYYY-MM-DD for statement API (keep meter ParentUniqueID as string). */
+const toStatementDate = (value) => {
+    if (!value) return null
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+        return value.slice(0, 10)
+    }
+    const d = new Date(value)
+    if (Number.isNaN(d.getTime())) return null
+    const year = d.getFullYear()
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+}
+
+/**
+ * Per-meter statement via the same GetDBMeterActivitySummarised endpoint + server
+ * template as the customer statement (pdf=true). Always ReportParentType=9 with the
+ * visible meter number as a string (leading zeros preserved). Do not recompute totals.
+ */
+const downloadMeterStatement = async () => {
+    const meterNo = normalizeText(meterNumber.value)
+    if (!meterNo) {
+        $toast({
+            title: 'Meter not ready',
+            description: 'Meter number is not available yet. Wait for meter details to load.',
+            variant: 'destructive',
+        })
+        return
+    }
+
+    const start = toStatementDate(startDate.value || dateRange.value?.start)
+    const end = toStatementDate(endDate.value || dateRange.value?.end)
+    if (!start || !end) {
+        $toast({
+            title: 'Date range required',
+            description: 'Select a start and end date before downloading the statement.',
+            variant: 'destructive',
+        })
+        return
+    }
+
+    isGeneratingPDF.value = true
+    try {
+        const blob = await useAuthFetch(`${STATEMENT_API}${STATEMENT_SUMMARISED_PATH}`, {
+            method: 'GET',
+            responseType: 'blob',
+            params: {
+                StartDate: start,
+                EndDate: end,
+                ReportParentType: 9,
+                ParentUniqueID: String(meterNo),
+                UtilityType: selectedUtility.value ?? -1,
+                IncludeMetersWithNoActivity: true,
+                pdf: true,
+            },
+        })
+
+        if (!(blob instanceof Blob) || blob.size === 0) {
+            throw new Error('Received empty or invalid PDF blob')
+        }
+
+        const url = URL.createObjectURL(blob)
+        const newTab = window.open(url, '_blank')
+
+        if (!newTab || newTab.closed || typeof newTab.closed === 'undefined') {
+            const link = document.createElement('a')
+            link.href = url
+            link.download = `Statement_Meter_${meterNo}_${start}_${end}.pdf`
+            link.style.display = 'none'
+            document.body.appendChild(link)
+            link.click()
+            document.body.removeChild(link)
+            setTimeout(() => URL.revokeObjectURL(url), 100)
+        } else {
+            setTimeout(() => URL.revokeObjectURL(url), 10000)
+        }
+    } catch (err) {
+        console.error('Failed to generate meter statement PDF:', err)
+        $toast({
+            title: 'Failed to generate statement',
+            description: 'Could not download the meter statement. Please try again.',
+            variant: 'destructive',
+        })
+    } finally {
+        isGeneratingPDF.value = false
+    }
+}
 
 // Methods
 const getAdminMeterActivity = async () => {
