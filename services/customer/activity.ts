@@ -130,7 +130,7 @@ export async function getMyActivity(params: PortalActivityQuery) {
   })
 }
 
-/** Vendease GET /customers/me/activity/summary — dashboard KPI totals. */
+/** Vendease GET /customers/me/activity/summary — dashboard / statement KPI totals. */
 export async function getMyActivitySummary(params: Omit<PortalActivityQuery, 'page' | 'limit'>) {
   return portalMeFetch('activity/summary', {
     method: 'GET',
@@ -138,6 +138,104 @@ export async function getMyActivitySummary(params: Omit<PortalActivityQuery, 'pa
       startDate: toYmd(params.startDate),
       endDate: toYmd(params.endDate),
       utilityType: params.utilityType ?? -1,
+    },
+  })
+}
+
+/** Vendease GET /customers/me — portal customer profile (description, billing days, …). */
+export async function getMe() {
+  return portalMeFetch('', { method: 'GET' })
+}
+
+export type PortalComplexListQuery = {
+  page?: number
+  limit?: number
+  q?: string
+}
+
+/** Vendease GET /customers/me/complexes — full complex list (independent of vend activity). */
+export async function getMyComplexes(params: PortalComplexListQuery = {}) {
+  return portalMeFetch('complexes', {
+    method: 'GET',
+    query: {
+      page: params.page ?? 1,
+      limit: params.limit ?? 100,
+      ...(params.q ? { q: params.q } : {}),
+    },
+  })
+}
+
+/** Normalize complexes list for portal dropdowns. */
+export function unwrapComplexList(result: any) {
+  const root =
+    result?.data && !Array.isArray(result.data) && Array.isArray(result.data.items)
+      ? result.data
+      : result
+  const rawItems = root?.items ?? (Array.isArray(result) ? result : [])
+  const items = (Array.isArray(rawItems) ? rawItems : []).map((row: Record<string, any> = {}) => {
+    const id = row.id ?? row.complexUniqueId ?? row.complexuniqueid ?? ''
+    const name =
+      row.description
+      ?? row.complexName
+      ?? row.complexDescription
+      ?? row.name
+      ?? 'Unknown'
+    return {
+      ...row,
+      complexUniqueId: id == null || id === '' ? '' : String(id),
+      complexName: String(name),
+    }
+  }).filter((row: { complexUniqueId: string }) => row.complexUniqueId)
+
+  return {
+    items,
+    page: Number(root?.page ?? result?.page ?? 1) || 1,
+    limit: Number(root?.limit ?? result?.limit ?? items.length) || items.length || 100,
+    total: Number(root?.total ?? result?.total ?? items.length) || items.length,
+  }
+}
+
+/**
+ * Vendease GET /customers/me/complexes/{complexId}/activity/summary
+ * — statement totals for one complex.
+ */
+export async function getMyComplexActivitySummary(
+  complexId: string,
+  params: Omit<PortalActivityQuery, 'page' | 'limit'>,
+) {
+  return portalMeFetch(`complexes/${encodeURIComponent(complexId)}/activity/summary`, {
+    method: 'GET',
+    query: {
+      startDate: toYmd(params.startDate),
+      endDate: toYmd(params.endDate),
+      utilityType: params.utilityType ?? -1,
+    },
+  })
+}
+
+/**
+ * Statement PDF via summary `format=pdf`.
+ * Use only after side-by-side comparison vs uvend-statement-api passes.
+ */
+export async function getMyActivitySummaryPdf(params: {
+  startDate: string
+  endDate: string
+  complexId?: string | null
+  utilityType?: number | string
+}) {
+  const complexId = params.complexId && params.complexId !== 'ALL' ? String(params.complexId) : null
+  const path = complexId
+    ? `complexes/${encodeURIComponent(complexId)}/activity/summary`
+    : 'activity/summary'
+
+  return portalMeFetch(path, {
+    method: 'GET',
+    responseType: 'blob',
+    query: {
+      startDate: toYmd(params.startDate),
+      endDate: toYmd(params.endDate),
+      format: 'pdf',
+      ...(params.utilityType != null ? { utilityType: params.utilityType } : {}),
     },
   })
 }

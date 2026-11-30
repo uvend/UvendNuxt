@@ -42,7 +42,7 @@
             </div>
 
             <!-- Statement Summary Card -->
-            <Card v-if="transactions.length > 0 && showStatementSummary" class="mb-6 bg-white/80 backdrop-blur-sm border-0 shadow-lg rounded-2xl overflow-hidden">
+            <Card v-if="hasSummary && showStatementSummary" class="mb-6 bg-white/80 backdrop-blur-sm border-0 shadow-lg rounded-2xl overflow-hidden">
                 <CardHeader class="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200">
                     <CardTitle class="text-xl font-semibold text-gray-800">Statement Summary</CardTitle>
                     <p class="text-gray-600 text-sm">{{ statement.name }} - {{ statement.startDate }} to {{ statement.endDate }}</p>
@@ -331,11 +331,20 @@
 </template>
 <script>
 import _ from 'lodash';
-import { summarisedPayload } from '~/composables/summarisedPayload.js';
 import { statementService } from '~/services/statement'
-import { vendService } from '~/services/vend'
-import { customerService } from '~/services/customer'
+import {
+    customerService,
+    unwrapActivitySummary,
+    unwrapComplexList,
+} from '~/services/customer'
 const { debounce } = _;
+
+/**
+ * Keep false until a side-by-side PDF for one real customer matches uvend-statement-api.
+ * Then flip to true so Print uses vendease summary format=pdf and drop statement-api here.
+ */
+const STATEMENT_PDF_VIA_VENDEASE = false
+
 definePageMeta({
     layout: 'my'
 })
@@ -368,7 +377,8 @@ export default{
                 vendFee:null,
                 stats: []
             },
-            transactionResponseData: null,
+            summary: null,
+            hasSummary: false,
             isLoading: true,
             utilityType: [
                 {
@@ -430,289 +440,130 @@ export default{
         toggleSearch(){
             //this.searchActive = !this.searchActive;
         },
-        async getAdminTransactions(){
-            this.isLoading = true;
-            try {
-            const includeComplex = this.selectedMeterComplex && this.selectedMeterComplex !== 'ALL'
-            const complexId = includeComplex ? Number(this.selectedMeterComplex) : undefined
-            const result = await statementService.getSummarisedMeterActivity({
-                IncludeMetersWithNoActivity : false,
-                StartDate : this.dateRange.start,
-                EndDate: this.dateRange.end,
-                // ParentUniqueID stays the customer so the server can resolve the
-                // customer (and pick statement vs completestatement); ComplexUniqueID
-                // narrows to a single complex when one is selected.
-                ReportParentType: complexId ? 5 : 4,
-                ParentUniqueID: this.$route.params.customer_id,
-                UtilityType: this.selectedUtility,
-                ...(complexId ? { ComplexUniqueID: complexId } : {})
-            })
-            const payload = summarisedPayload(result)
-            
-            // Store the complete API response
-            this.transactionResponseData = payload
-            this.summary = payload.summary || {}
-            
-            // Clear existing transactions
-            this.transactions = []
-            this.originalTransactions = []
-            
-            // Extract all transactions from all meters (same pattern as transactions.vue)
-            for (const [meterNumber, meterData] of Object.entries(payload.transactionData || {})) {
-                if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                    meterData.transactions.forEach(transaction => {
-                        const flattenedTransaction = {
-                            ...transaction,
-                            meterNumber: transaction.meternumber || meterNumber,
-                            complexName: transaction.complexDescription || 'Unknown',
-                            complexUniqueId: transaction.complexuniqueid || transaction.complexUniqueId || null,
-                            address: transaction.address0 || 'Unknown',
-                            utilityType: transaction.utilitytype === 1
-                                ? 'Water'
-                                : transaction.utilitytype === 2
-                                    ? 'Gas'
-                                    : 'Electricity',
-                            managedTenderAmount: transaction.tenderedamount || 0,
-                            totalUnitsIssued: transaction.totalunitsissued || 0,
-                            transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                            transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                            commissionAmount: transaction.vendCommissionAmount || 0,
-                            commissionAmountEx: transaction.vendCommissionAmount || 0
-                        }
-                        this.transactions.push(flattenedTransaction)
-                        this.originalTransactions.push(flattenedTransaction)
-                    })
-                }
+        activityDateParams() {
+            return {
+                startDate: this.dateRange?.start ? String(this.dateRange.start).slice(0, 10) : '',
+                endDate: this.dateRange?.end ? String(this.dateRange.end).slice(0, 10) : '',
             }
-            
-            // Initialize filtered transactions with deep copy
-            this.filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions))
-            // Sort by date based on selected sort order
-            this.filteredTransactions.sort((a, b) => {
-                const dateA = new Date(a.transactionDate || 0);
-                const dateB = new Date(b.transactionDate || 0);
-                return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
-            });
-            this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize)
-            
-            // Apply search filter if exists
-            if(this.search && this.search != ''){
-                this.performFiltering()
-            }
-            
-            // TODO: CUSTOM STATEMENT DATA - Add your custom fields here
-            // You can access the raw API data through this.transactionResponseData
-            // Example:
-            // this.statement.customField = this.transactionResponseData.someField
-            // this.statement.anotherField = this.transactionResponseData.anotherField
-            const s = this.summary
+        },
+        applySummaryToStatement(rawSummary) {
+            const s = unwrapActivitySummary(rawSummary)
+            this.summary = s
+            this.hasSummary = Boolean(s && Object.keys(s).length > 0)
+
             this.statement.managedAmount = s.managedTenredAmount
             this.statement.nonManagedAmount = s.nonManagedTenredAmount
             this.statement.totalValue = s.tenderedamount
             this.statement.surchargeAmount = s.surcharge0AmountInclVat
             this.statement.commissionAmount = s.vendCommissionAmountIncVat
-            // Summary fields only — no per-route-id special cases (vendease public ids ≠ numeric route id).
             this.statement.commissionPerc = s.vendCommission?.rate
             this.statement.surchargePerc = s.surcharge0?.percentage ?? this.statement.surchargePerc
-            this.statement.commissionAmount = s.vendCommissionAmountIncVat
-            this.statement.totalVendAMount = s.vendamount
+            this.statement.refund = s.vendRefund
+            this.statement.totalVendAMount = s.vendamount ?? s.GrossVendAmount
             this.statement.totalDueToCustomer = s.vendRefund
             this.statement.totalDueToUvend =
                 s.amountDueToUvend
                 ?? ((s.vendCommissionAmountIncVat ?? 0) + (s.nonManagedTenderedAmountToVendor ?? 0))
-            
-            
-            this.statement.startDate = this.dateRange.start
-            this.statement.endDate = this.dateRange.end
+
+            this.statement.startDate = this.dateRange?.start
+            this.statement.endDate = this.dateRange?.end
             this.statement.name = this.customer
 
-            // Clear existing stats before adding new ones
             this.statement.stats = []
-            for (const [utilityType,data] of Object.entries(s.utilities || {})) {
-                let newSet = {...data}
-                newSet.utilityType = utilityType
-                this.statement.stats.push(newSet)
+            const utilities = s.utilities
+            if (Array.isArray(utilities)) {
+                utilities.forEach((row) => {
+                    this.statement.stats.push({
+                        ...row,
+                        utilityType: row.utilityType ?? row.utilitytype ?? row.name,
+                    })
+                })
+            } else if (utilities && typeof utilities === 'object') {
+                for (const [utilityType, data] of Object.entries(utilities)) {
+                    this.statement.stats.push({ ...data, utilityType })
+                }
             }
-            
-
-
-            // Get meter complexes for filtering
-            this.getMeterComplex();
+        },
+        /** Card totals from vendease summary — no transactionData walk. */
+        async loadStatementSummary() {
+            if (!this.dateRange?.start || !this.dateRange?.end) return
+            this.isLoading = true
+            try {
+                const { startDate, endDate } = this.activityDateParams()
+                const includeComplex =
+                    this.selectedMeterComplex && this.selectedMeterComplex !== 'ALL'
+                const result = includeComplex
+                    ? await customerService.getMyComplexActivitySummary(
+                        String(this.selectedMeterComplex),
+                        {
+                            startDate,
+                            endDate,
+                            utilityType: this.selectedUtility,
+                        },
+                    )
+                    : await customerService.getMyActivitySummary({
+                        startDate,
+                        endDate,
+                        utilityType: this.selectedUtility,
+                    })
+                this.applySummaryToStatement(result)
+                // Details table is out of scope for this cutover (see transactions page).
+                this.transactions = []
+                this.originalTransactions = []
+                this.filteredTransactions = []
+                this.displayedTransactions = []
             } catch (e) {
-                console.error('getAdminTransactions', e)
-                this.summary = {}
+                console.error('loadStatementSummary', e)
+                this.summary = null
+                this.hasSummary = false
                 this.transactions = []
                 this.originalTransactions = []
                 this.filteredTransactions = []
                 this.displayedTransactions = []
             } finally {
-                this.isLoading = false;
+                this.isLoading = false
             }
         },
-        async getVendTransactions(){
-            this.isLoading = true;
-            const result = await vendService.getMeterReport({
-                StartDate : this.dateRange.start,
-                EndDate: this.dateRange.end,
-                VendTransactionReportType: 1
-            });
-            await this.hydrateStatementData(result)
-            this.isLoading = false;
-        },
-        async getTransactions(){
+        async getTransactions() {
             await Promise.all([
-                this.getAdminTransactions(),
+                this.loadStatementSummary(),
                 this.loadMeterComplexOptions(),
             ])
-            // if(localStorage.getItem('customer') === 'admin'){
-            // }else{
-            //     await this.getVendTransactions()
-            // }
-
         },
-        async hydrateStatementData(result){
-            
-            this.transactionResponseData = result.responseData
-
-            // Flatten vend transactions to match admin structure
-            this.transactions = []
-            this.originalTransactions = []
-            for (const [meterNumber, meterData] of Object.entries(result.responseData.transactionData)) {
-                if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                    meterData.transactions.forEach(transaction => {
-                        const flattenedTransaction = {
-                            ...transaction,
-                            meterNumber: transaction.meternumber || meterNumber,
-                            complexName: transaction.complexDescription || 'Unknown',
-                            complexUniqueId: transaction.complexuniqueid || transaction.complexUniqueId || null,
-                            utilityType: transaction.utilitytype === 1
-                                ? 'Water'
-                                : transaction.utilitytype === 2
-                                    ? 'Gas'
-                                    : 'Electricity',
-                            managedTenderAmount: transaction.tenderedamount || 0,
-                            totalUnitsIssued: transaction.totalunitsissued || 0,
-                            transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                            transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                            commissionAmount: transaction.vendCommissionAmount || 0,
-                            commissionAmountEx: transaction.vendCommissionAmount || 0
-                        }
-                        this.transactions.push(flattenedTransaction)
-                        this.originalTransactions.push(flattenedTransaction)
-                    })
-                }
-            }
-
-            // Initialize filtered list
-            this.filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions))
-            // Sort by date based on selected sort order
-            this.filteredTransactions.sort((a, b) => {
-                const dateA = new Date(a.transactionDate || 0);
-                const dateB = new Date(b.transactionDate || 0);
-                return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
-            });
-            this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize)
-            if(this.search && this.search != ''){
-                this.performFiltering()
-            }
-            this.statement.name = this.transactionResponseData.reportParentName
-            this.statement.startDate = this.transactionResponseData.startDate,
-            this.statement.endDate = this.transactionResponseData.endDate
-            this.statement.totalValue = this.transactionResponseData.totalAmountTendered
-            this.statement.managedAmount = this.transactionResponseData.managedTenderAmount
-            this.statement.nonManagedAmount = this.transactionResponseData.nonManagedTenderAmount
-            // Keep the raw database value from summary, don't override with calculated value
-            // this.statement.commissionPerc = this.transactionResponseData.commissionPercentage
-            
-            this.statement.commissionAmount = this.transactionResponseData.commissionAmount
-            this.statement.surchargePerc = this.transactionResponseData.surchargeToCustomer
-            this.statement.surchargeAmount = this.transactionResponseData.surchargeToServiceProvider
-            this.statement.refund = this.transactionResponseData.amountPayableToCustomer
-            this.statement.stats = this.transactionResponseData.tokenStatistics
-
-            this.getMeterComplex();
-
-        },
-        async getCustomerDefinition(){
-            const result = await customerService.getCustomerMeterInstallationList(this.$route.params.customer_id)
-            this.customer =  result.customer?.description || this.customer
-            if (result.customer?.billingStartDays && result.customer.billingStartDays.length > 0) {
-                this.customerStatementPeriod = result.customer.billingStartDays[0] - 1;
-            }
-            // Complex dropdown options are loaded via loadMeterComplexOptions()
-        },
-        extractComplexesFromPayload(payload){
-            const seen = new Set()
-            const complexes = []
-            const push = (id, name) => {
-                if (id == null || id === '' || !name) return
-                const key = String(id)
-                if (seen.has(key)) return
-                seen.add(key)
-                complexes.push({ complexUniqueId: id, complexName: String(name) })
-            }
-            const txnData = payload?.transactionData || {}
-            for (const [meterNumber, meterData] of Object.entries(txnData)) {
-                if (!meterData || typeof meterData !== 'object') continue
-                // Meter-level fields (no-activity meters may have no transactions)
-                push(
-                    meterData.complexuniqueid ?? meterData.complexUniqueId ?? meterData.complexId ?? meterData.ComplexUniqueID,
-                    meterData.complexDescription ?? meterData.complexName ?? meterData.complexdescription
-                )
-                if (Array.isArray(meterData.transactions)) {
-                    meterData.transactions.forEach(t => {
-                        push(
-                            t.complexuniqueid ?? t.complexUniqueId ?? t.complexId,
-                            t.complexDescription ?? t.complexName ?? t.complexdescription
-                        )
-                    })
-                }
-            }
-            // Some payloads expose complexes as a top-level collection
-            const topLists = [payload?.complexes, payload?.complexList, payload?.complexesList].filter(Array.isArray)
-            topLists.forEach(list => {
-                list.forEach(c => {
-                    push(
-                        c.complexUniqueId ?? c.complexuniqueid ?? c.complexId ?? c.uniqueIdentification,
-                        c.complexDescription ?? c.complexName ?? c.description ?? c.name
-                    )
-                })
-            })
-            return complexes
-        },
-        async loadMeterComplexOptions(){
-            if (!this.dateRange?.start || !this.dateRange?.end) return
+        async getCustomerDefinition() {
             try {
-                const result = await statementService.getSummarisedMeterActivity({
-                    // Match PDF: include meters/complexes with no activity in period
-                    IncludeMetersWithNoActivity : true,
-                    StartDate : this.dateRange.start,
-                    EndDate: this.dateRange.end,
-                    ReportParentType: 4,
-                    ParentUniqueID: this.$route.params.customer_id,
-                    UtilityType: -1,
-                })
-                const payload = summarisedPayload(result)
-                const complexes = this.extractComplexesFromPayload(payload)
-                if (complexes.length > 0) {
-                    this.meterComplexes = complexes.sort((a, b) => String(a.complexName).localeCompare(String(b.complexName)))
+                const result = await customerService.getMe()
+                const me = result?.data && typeof result.data === 'object' && !Array.isArray(result.data)
+                    ? result.data
+                    : result
+                this.customer = me?.description ?? this.customer
+                const billingDays = me?.billingstartdays ?? me?.billingStartDays
+                if (Array.isArray(billingDays) && billingDays.length > 0) {
+                    this.customerStatementPeriod = Number(billingDays[0]) - 1
                 }
+            } catch (e) {
+                console.error('getCustomerDefinition', e)
+            }
+        },
+        async loadMeterComplexOptions() {
+            try {
+                const limit = 100
+                let page = 1
+                let total = Infinity
+                const all = []
+                while ((page - 1) * limit < total && page <= 20) {
+                    const result = await customerService.getMyComplexes({ page, limit })
+                    const unwrapped = unwrapComplexList(result)
+                    all.push(...unwrapped.items)
+                    total = unwrapped.total
+                    if (!unwrapped.items.length) break
+                    page += 1
+                }
+                this.meterComplexes = all.sort((a, b) =>
+                    String(a.complexName).localeCompare(String(b.complexName)),
+                )
             } catch (e) {
                 console.error('loadMeterComplexOptions', e)
-            }
-        },
-        filteredTransactions(){
-            try {
-                const term = (this.search || '').toString().trim().toLowerCase()
-                if (!term) return this.transactions
-                return this.transactions.filter(t => {
-                    const meter = (t.meterNumber || '').toString().toLowerCase()
-                    const complex = (t.complexName || '').toString().toLowerCase()
-                    const id = (t.transactionUniqueId || t.transactionID || '').toString().toLowerCase()
-                    return meter.includes(term) || complex.includes(term) || id.includes(term)
-                })
-            } catch (e) {
-            return this.transactions
             }
         },
         loadMore(){
@@ -773,26 +624,36 @@ export default{
             // Return ISO-like YYYY-MM-DD to satisfy the API
             return `${year}-${month}-${day}`;
         },
+        async fetchStatementPdfBlob() {
+            const includeComplex =
+                this.selectedMeterComplex && this.selectedMeterComplex !== 'ALL'
+
+            if (STATEMENT_PDF_VIA_VENDEASE) {
+                const { startDate, endDate } = this.activityDateParams()
+                return customerService.getMyActivitySummaryPdf({
+                    startDate,
+                    endDate,
+                    complexId: includeComplex ? String(this.selectedMeterComplex) : null,
+                    utilityType: this.selectedUtility ?? -1,
+                })
+            }
+
+            // Interim: keep uvend-statement-api PDF until comparison passes, then flip the flag.
+            const complexId = includeComplex ? Number(this.selectedMeterComplex) : undefined
+            return statementService.getSummarisedMeterActivityPdf({
+                StartDate: this.dateRange?.start,
+                EndDate: this.dateRange?.end,
+                ReportParentType: complexId ? 5 : 4,
+                ParentUniqueID: this.$route.params.customer_id,
+                UtilityType: this.selectedUtility ?? -1,
+                IncludeMetersWithNoActivity: true,
+                ...(complexId ? { ComplexUniqueID: complexId } : {}),
+            })
+        },
         async getStatementPDF(){
             this.isGeneratingPDF = true;
             try {
-                const includeComplex = this.selectedMeterComplex && this.selectedMeterComplex !== 'ALL'
-                const complexId = includeComplex ? Number(this.selectedMeterComplex) : undefined
-
-                // Server renders the statement (template chosen server-side) from the DB
-                // and returns a PDF blob (or an HTML attachment if Gotenberg is down).
-                const blob = await statementService.getSummarisedMeterActivityPdf({
-                    StartDate: this.dateRange?.start,
-                    EndDate: this.dateRange?.end,
-                    // ParentUniqueID stays the customer so the server can resolve the
-                    // customer (and pick statement vs completestatement); ComplexUniqueID
-                    // narrows to a single complex when one is selected.
-                    ReportParentType: complexId ? 5 : 4,
-                    ParentUniqueID: this.$route.params.customer_id,
-                    UtilityType: this.selectedUtility ?? -1,
-                    IncludeMetersWithNoActivity: true,
-                    ...(complexId ? { ComplexUniqueID: complexId } : {}),
-                })
+                const blob = await this.fetchStatementPdfBlob()
 
                 // Validate that we actually got a blob back
                 if (!(blob instanceof Blob) || blob.size === 0) {
@@ -834,19 +695,6 @@ export default{
             } finally {
                 this.isGeneratingPDF = false;
             }
-        },
-        getMeterComplex(){
-            if(this.selectedMeterComplex != null) return
-            const source = this.originalTransactions && this.originalTransactions.length > 0 ? this.originalTransactions : this.transactions
-            source.forEach(meter=>{
-                const complex = {
-                    complexName : meter.complexName,
-                    complexUniqueId: meter.complexUniqueId
-                }
-                if(!this.meterComplexes.some(listComplex => listComplex.complexUniqueId === complex.complexUniqueId)){
-                    this.meterComplexes.push(complex);
-                }
-            })
         },
         generateYearArr(){
             const currentYear = new Date().getFullYear();
