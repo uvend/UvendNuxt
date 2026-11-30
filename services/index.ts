@@ -5,11 +5,16 @@ export { vendService } from './vend'
 export {
   customerService,
   portalMeFetch,
+  getMe,
   getMyActivity,
   getMyActivitySummary,
+  getMyActivitySummaryPdf,
+  getMyComplexes,
+  getMyComplexActivitySummary,
   mapPortalActivityRow,
   unwrapActivityPage,
   unwrapActivitySummary,
+  unwrapComplexList,
 } from './customer'
 export { mpesaService } from './mpesa'
 export { aeonService } from './aeon'
