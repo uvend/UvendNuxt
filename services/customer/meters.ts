@@ -57,6 +57,131 @@ export async function getMyMeter(meterNumber: string) {
   })
 }
 
+export type MeterInventoryQuery = {
+  startDate: string
+  endDate: string
+  utilityType?: number | string
+}
+
+/**
+ * Vendease GET /customers/me/meters — fleet inventory with lastActivityAt.
+ * Distinct from GET /customers/me/meters/{meternumber}. Both dates required.
+ */
+export async function getMyMeters(params: MeterInventoryQuery) {
+  const startDate = toYmd(params.startDate)
+  const endDate = toYmd(params.endDate)
+  if (!startDate || !endDate) {
+    throw new Error('getMyMeters requires both startDate and endDate')
+  }
+  return portalMeFetch('meters', {
+    method: 'GET',
+    query: {
+      startDate,
+      endDate,
+      ...(params.utilityType != null && params.utilityType !== -1 && params.utilityType !== '-1'
+        ? { utilityType: params.utilityType }
+        : {}),
+    },
+  })
+}
+
+export function mapUtilityTypeLabel(value: unknown): string {
+  if (value === 1 || value === '1' || String(value).toLowerCase() === 'water') return 'Water'
+  if (value === 2 || value === '2' || String(value).toLowerCase() === 'gas') return 'Gas'
+  if (value === 0 || value === '0' || String(value).toLowerCase() === 'electricity') return 'Electricity'
+  return 'Unknown'
+}
+
+/** Normalize inventory list payload to `{ items }`. */
+export function unwrapMeterInventory(result: any) {
+  const root = unwrapBody(result)
+  const items = Array.isArray(root?.items)
+    ? root.items
+    : Array.isArray(root)
+      ? root
+      : Array.isArray(result?.items)
+        ? result.items
+        : []
+  return { items }
+}
+
+export type MeterInventoryRow = {
+  meterNumber: string
+  installationUniqueId: string | null
+  complexId: string | null
+  complexName: string
+  address: string
+  address0: string | null
+  utilityType: string
+  utilityTypeCode: number | null
+  lastActivityAt: string | null
+  lastVendDate: Date | null
+  daysSinceLastVend: number
+  isActive: boolean
+  is40DaysInactive: boolean
+  /** Inventory has no period totals — kept for table columns. */
+  totalUnitsIssued: number
+  managedTenderAmount: string | number
+}
+
+/**
+ * Map one inventory item and apply client active / 40-day rules from lastActivityAt.
+ * null lastActivityAt → inactive (daysSince = Infinity).
+ */
+export function mapMeterInventoryItem(
+  raw: Record<string, any> = {},
+  options: { daysInactive?: number; daysPopup?: number; now?: Date } = {},
+): MeterInventoryRow {
+  const daysInactive = options.daysInactive ?? 30
+  const daysPopup = options.daysPopup ?? 40
+  const now = options.now ?? new Date()
+  const lastActivityAt = raw.lastActivityAt ?? raw.last_activity_at ?? null
+  const lastVendDate = lastActivityAt ? new Date(lastActivityAt) : null
+  const lastTime = lastVendDate && !Number.isNaN(lastVendDate.getTime()) ? lastVendDate.getTime() : null
+  const daysSince = lastTime == null
+    ? Number.POSITIVE_INFINITY
+    : (now.getTime() - lastTime) / (24 * 60 * 60 * 1000)
+
+  const utilityRaw = raw.utilityType ?? raw.utilitytype
+  const utilityTypeCode =
+    utilityRaw === null || utilityRaw === undefined || utilityRaw === ''
+      ? null
+      : Number(utilityRaw)
+
+  return {
+    meterNumber: String(raw.meterNumber ?? raw.meternumber ?? ''),
+    installationUniqueId: raw.installationId != null
+      ? String(raw.installationId)
+      : (raw.installationUniqueId != null ? String(raw.installationUniqueId) : null),
+    complexId: raw.complexId != null ? String(raw.complexId) : null,
+    complexName: raw.complexName ?? raw.complexname ?? 'N/A',
+    address: raw.address0 ?? raw.address ?? 'N/A',
+    address0: raw.address0 ?? null,
+    utilityType: mapUtilityTypeLabel(utilityRaw),
+    utilityTypeCode: Number.isFinite(utilityTypeCode as number) ? (utilityTypeCode as number) : null,
+    lastActivityAt: lastActivityAt != null ? String(lastActivityAt) : null,
+    lastVendDate,
+    daysSinceLastVend: Number.isFinite(daysSince) ? Math.floor(daysSince) : 999,
+    isActive: lastTime != null && daysSince <= daysInactive,
+    is40DaysInactive: lastTime == null || daysSince >= daysPopup,
+    totalUnitsIssued: 0,
+    managedTenderAmount: 0,
+  }
+}
+
+/** Fetch inventory and map rows with active/inactive flags. */
+export async function fetchMyMeterInventory(
+  params: MeterInventoryQuery,
+  options: { daysInactive?: number; daysPopup?: number } = {},
+) {
+  const result = await getMyMeters(params)
+  const { items } = unwrapMeterInventory(result)
+  const now = new Date()
+  return items.map((row: Record<string, any>) =>
+    mapMeterInventoryItem(row, { ...options, now }),
+  )
+}
+
 /** Vendease GET /customers/me/meters/{meternumber}/activity */
 export async function getMyMeterActivity(
   meterNumber: string,
