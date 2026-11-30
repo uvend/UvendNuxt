@@ -216,6 +216,7 @@
                         @click="openTenantDialog"
                         variant="outline"
                         class="w-full"
+                        :disabled="!tenantEditable || !meterOwned || !meterNumber"
                     >
                         <Icon name="lucide:user-pen" class="w-4 h-4 mr-2" />
                         Set Tenant Details
@@ -381,11 +382,13 @@
 </template>
 
 <script setup>
-import { summarisedPayload } from '~/composables/summarisedPayload.js'
 import _ from 'lodash';
-import { statementService } from '~/services/statement'
 import { vendService } from '~/services/vend'
-import { customerService } from '~/services/customer'
+import {
+    resolveMeterRouteIdentity,
+    fetchAllMyMeterActivity,
+} from '~/services/customer'
+import { getTenantByMeter, updateTenantByMeter } from '~/services/installations'
 
 definePageMeta({
     layout: 'my'
@@ -398,6 +401,8 @@ const { formatMoney, currencyCode } = useCurrency()
 
 // Reactive data
 const isLoading = ref(true)
+const identityLoading = ref(false)
+const meterOwned = ref(true)
 const meterTransactions = ref([])
 const originalTransactions = ref([])
 const filteredTransactions = ref([])
@@ -441,148 +446,9 @@ const tenantNameInput = ref('')
 const tenantEmailInput = ref('')
 const isTenantDialogOpen = ref(false)
 const tenantUpdateLoading = ref(false)
-
-// Methods
-const getAdminMeterActivity = async () => {
-    try {
-        isLoading.value = true
-        const result = await statementService.getSummarisedMeterActivity({
-            StartDate: dateRange.value.start,
-            EndDate: dateRange.value.end,
-            ResponseFormatType: 0,
-            ReportParentType: 6, //specific meter
-            ParentUniqueID: route.params.meter_id,
-            UtilityType: -1
-        })
-        const payload = summarisedPayload(result)
-        
-        // Clear existing transactions
-        meterTransactions.value = []
-        originalTransactions.value = []
-        
-        // Extract all transactions from all meters
-        for (const [meterNumber, meterData] of Object.entries(payload.transactionData || {})) {
-            if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                meterData.transactions.forEach(transaction => {
-                    const flattenedTransaction = {
-                        ...transaction,
-                        meterNumber: transaction.meternumber || meterNumber,
-                        complexName: transaction.complexDescription || 'Unknown',
-                        address: transaction.address0 || 'Unknown',
-                        utilityType: transaction.utilitytype === 1
-                            ? 'Water'
-                            : transaction.utilitytype === 2
-                                ? 'Gas'
-                                : 'Electricity',
-                        managedTenderAmount: transaction.tenderedamount || 0,
-                        totalUnitsIssued: transaction.totalunitsissued || 0,
-                        transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                        transactionID: transaction.uniqueidentification || Date.now(),
-                        transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                        commissionAmount: transaction.vendCommissionAmount || 0,
-                        commissionAmountEx: transaction.vendCommissionAmount || 0
-                    }
-                    meterTransactions.value.push(flattenedTransaction)
-                    originalTransactions.value.push(flattenedTransaction)
-                })
-            }
-        }
-        
-        filteredTransactions.value = JSON.parse(JSON.stringify(originalTransactions.value))
-        // Sort by date based on selected sort order
-        filteredTransactions.value.sort((a, b) => {
-            const dateA = new Date(a.transactionDate || 0);
-            const dateB = new Date(b.transactionDate || 0);
-            return sortOrder.value === 'latest' ? dateB - dateA : dateA - dateB;
-        });
-        displayedTransactions.value = filteredTransactions.value.slice(0, pageSize.value)
-        if (meterTransactions.value[0]?.meterNumber) {
-            meterNumber.value = meterTransactions.value[0].meterNumber
-            complexName.value = meterTransactions.value[0]?.complexName ?? ''
-            unitInfo.value = meterTransactions.value[0]?.address0 ?? ''
-        } else if (!normalizeText(meterNumber.value)) {
-            await resolveMeterIdentity()
-        }
-
-        await getMeterComplex()
-        isLoading.value = false
-    } catch (error) {
-        console.error('Error fetching admin meter activity:', error)
-        $toast({
-            title: 'API Error',
-            description: 'Unable to fetch meter data. Please try again later.',
-            variant: "destructive"
-        })
-        meterTransactions.value = []
-        isLoading.value = false
-    }
-}
-
-const getVendMeterActivity = async () => {
-    try {
-        isLoading.value = true
-        const result = await vendService.getMeterReport({
-            StartDate: dateRange.value.start,
-            EndDate: dateRange.value.end,
-            HasMeterIdentifier: true,
-            SpecificMeterIdentifier: route.params.meter_id,
-            UtilityType: selectedUtility.value
-        })
-        
-        // Clear existing transactions
-        meterTransactions.value = []
-        originalTransactions.value = []
-        
-        // Extract all transactions from all meters
-        for (const [meterNumber, meterData] of Object.entries(result.responseData.transactionData)) {
-            if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                meterData.transactions.forEach(transaction => {
-                    const flattenedTransaction = {
-                        ...transaction,
-                        meterNumber: transaction.meternumber || meterNumber,
-                        complexName: transaction.complexDescription || 'Unknown',
-                        utilityType: transaction.utilitytype === 1
-                            ? 'Water'
-                            : transaction.utilitytype === 2
-                                ? 'Gas'
-                                : 'Electricity',
-                        managedTenderAmount: transaction.tenderedamount || 0,
-                        totalUnitsIssued: transaction.totalunitsissued || 0,
-                        transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                        transactionID: transaction.uniqueidentification || Date.now(),
-                        transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                        commissionAmount: transaction.vendCommissionAmount || 0,
-                        commissionAmountEx: transaction.vendCommissionAmount || 0
-                    }
-                    meterTransactions.value.push(flattenedTransaction)
-                    originalTransactions.value.push(flattenedTransaction)
-                })
-            }
-        }
-        
-        filteredTransactions.value = JSON.parse(JSON.stringify(originalTransactions.value))
-        // Sort by date based on selected sort order
-        filteredTransactions.value.sort((a, b) => {
-            const dateA = new Date(a.transactionDate || 0);
-            const dateB = new Date(b.transactionDate || 0);
-            return sortOrder.value === 'latest' ? dateB - dateA : dateA - dateB;
-        });
-        displayedTransactions.value = filteredTransactions.value.slice(0, pageSize.value)
-        await getMeterComplex()
-        isLoading.value = false
-    } catch (error) {
-        console.error('Error fetching vend meter activity:', error)
-        isLoading.value = false
-    }
-}
-
-const getMeterActivity = async () => {
-    await getAdminMeterActivity()
-    // if (localStorage.getItem('customer') === 'admin') {
-    // } else {
-    //     await getVendMeterActivity()
-    // }
-}
+const tenantEditable = ref(true)
+/** Skip dateRange watcher until identity + first load are ready. */
+const readyForDateWatch = ref(false)
 
 const normalizeText = (value) => {
     if (value === null || value === undefined) return null
@@ -590,53 +456,129 @@ const normalizeText = (value) => {
     return text ? text : null
 }
 
-const getLookbackDays = () => {
-    const parsed = Number(METER_ACTIVITY_LOOKBACK_DAYS)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 90
+const activityDateParams = () => ({
+    startDate: dateRange.value?.start
+        ? String(dateRange.value.start).slice(0, 10)
+        : startDate.value,
+    endDate: dateRange.value?.end
+        ? String(dateRange.value.end).slice(0, 10)
+        : endDate.value,
+})
+
+const applySortedPage = () => {
+    filteredTransactions.value = JSON.parse(JSON.stringify(originalTransactions.value))
+    filteredTransactions.value.sort((a, b) => {
+        const dateA = new Date(a.transactionDate || 0)
+        const dateB = new Date(b.transactionDate || 0)
+        return sortOrder.value === 'latest' ? dateB - dateA : dateA - dateB
+    })
+    displayedTransactions.value = filteredTransactions.value.slice(0, pageSize.value)
+    if (search.value && search.value.trim() !== '') {
+        performFiltering()
+    }
 }
 
-const applyMeterIdentityFromPayload = (payload) => {
-    const entries = Object.entries(payload?.transactionData || {})
-    if (!entries.length) return false
-
-    const [key, meterData] = entries[0]
-    const first = Array.isArray(meterData?.transactions) ? meterData.transactions[0] : null
-    const resolvedNumber = normalizeText(first?.meternumber || first?.meterNumber || key)
-    if (!resolvedNumber || resolvedNumber === 'unknown') return false
-
-    meterNumber.value = resolvedNumber
-    complexName.value = first?.complexDescription || first?.complexName || complexName.value
-    unitInfo.value = first?.address0 || unitInfo.value
-    return true
-}
-
-const resolveMeterIdentity = async () => {
+/** Resolve installation id or meter number from the route before activity loads. */
+const resolveIdentityFromRoute = async () => {
+    identityLoading.value = true
+    meterOwned.value = true
     try {
-        const days = getLookbackDays()
-        const today = new Date()
-        const start = new Date()
-        start.setDate(today.getDate() - days)
-        const result = await statementService.getSummarisedMeterActivity({
-            StartDate: start.toISOString(),
-            EndDate: today.toISOString(),
-            ResponseFormatType: 0,
-            ReportParentType: 6,
-            ParentUniqueID: route.params.meter_id,
-            UtilityType: -1,
-            IncludeMetersWithNoActivity: true
-        })
-        applyMeterIdentityFromPayload(summarisedPayload(result))
+        const param = decodeURIComponent(String(route.params.meter_id || ''))
+        const identity = await resolveMeterRouteIdentity(param)
+        meterNumber.value = identity.meterNumber
+        complexName.value = identity.complexName
+        unitInfo.value = identity.address
+        meterOwned.value = true
     } catch (error) {
         console.error('Error resolving meter identity:', error)
+        const status = error?.statusCode ?? error?.status ?? error?.response?.status
+        meterOwned.value = status !== 403
+        if (status === 403 || status === 404) {
+            meterOwned.value = false
+            tenantEditable.value = false
+            $toast({
+                title: 'Meter unavailable',
+                description: status === 403
+                    ? 'You do not have access to this meter.'
+                    : 'Meter or installation was not found.',
+                variant: 'destructive',
+            })
+        } else {
+            $toast({
+                title: 'API Error',
+                description: 'Unable to resolve meter identity. Please try again later.',
+                variant: 'destructive',
+            })
+        }
+        meterNumber.value = null
+        complexName.value = null
+        unitInfo.value = null
+    } finally {
+        identityLoading.value = false
     }
+}
+
+/** Activity list from vendease /customers/me/meters/{meternumber}/activity. */
+const loadMeterActivity = async () => {
+    if (!normalizeText(meterNumber.value) || !dateRange.value?.start || !dateRange.value?.end) {
+        return
+    }
+    try {
+        isLoading.value = true
+        const { startDate: start, endDate: end } = activityDateParams()
+        const items = await fetchAllMyMeterActivity(meterNumber.value, {
+            startDate: start,
+            endDate: end,
+            utilityType: selectedUtility.value,
+        })
+        // Keep complex/address from installation when activity has none.
+        const enriched = items.map((row) => ({
+            ...row,
+            complexName: row.complexName && row.complexName !== 'Unknown'
+                ? row.complexName
+                : (complexName.value || row.complexName || 'Unknown'),
+            address0: row.address0 || row.address || unitInfo.value || '',
+            address: row.address || row.address0 || unitInfo.value || '',
+        }))
+        meterTransactions.value = enriched
+        originalTransactions.value = enriched
+        applySortedPage()
+        getMeterComplex()
+    } catch (error) {
+        console.error('Error fetching meter activity:', error)
+        const status = error?.statusCode ?? error?.status ?? error?.response?.status
+        if (status === 403) {
+            meterOwned.value = false
+            tenantEditable.value = false
+        }
+        $toast({
+            title: 'API Error',
+            description: 'Unable to fetch meter activity. Please try again later.',
+            variant: 'destructive',
+        })
+        meterTransactions.value = []
+        originalTransactions.value = []
+        filteredTransactions.value = []
+        displayedTransactions.value = []
+    } finally {
+        isLoading.value = false
+    }
+}
+
+const getMeterActivity = async () => {
+    if (!normalizeText(meterNumber.value)) {
+        await resolveIdentityFromRoute()
+    }
+    if (!normalizeText(meterNumber.value)) return
+    await loadMeterActivity()
 }
 
 const requireMeterNumber = () => {
     if (normalizeText(meterNumber.value)) return true
     $toast({
         title: 'Meter number unavailable',
-        description: 'No meter number could be resolved for this period. Widen the date range or increase METER_ACTIVITY_LOOKBACK_DAYS.',
-        variant: "destructive"
+        description: 'Resolve the meter from the route before using block or tamper.',
+        variant: 'destructive',
     })
     return false
 }
@@ -647,7 +589,7 @@ const buildTenantName = (tenant) => {
         tenant.firstname,
         tenant.surname,
         tenant.firstName,
-        tenant.lastName
+        tenant.lastName,
     ].filter(Boolean)
     const combined = nameParts.join(' ').trim()
     return normalizeText(tenant.fullname || tenant.fullName || combined)
@@ -662,21 +604,33 @@ const fetchTenantDetails = async () => {
             return
         }
 
-        const result = await customerService.getMeterTenant(currentMeterNumber)
-
-        const tenant = result?.data?.tenant || null
+        const tenant = await getTenantByMeter(currentMeterNumber)
+        tenantEditable.value = true
         tenantName.value = buildTenantName(tenant)
         tenantEmail.value = normalizeText(
-            tenant?.emailaddress || tenant?.emailAddress || tenant?.email
+            tenant?.emailaddress || tenant?.emailAddress || tenant?.email,
         )
     } catch (error) {
         console.error('Error fetching tenant details:', error)
+        const status = error?.statusCode ?? error?.status ?? error?.response?.status
+        if (status === 403) {
+            tenantEditable.value = false
+            meterOwned.value = false
+        }
         tenantName.value = null
         tenantEmail.value = null
     }
 }
 
 const openTenantDialog = () => {
+    if (!tenantEditable.value || !meterOwned.value) {
+        $toast({
+            title: 'Not editable',
+            description: 'You cannot edit tenant details for this meter.',
+            variant: 'destructive',
+        })
+        return
+    }
     tenantNameInput.value = tenantName.value || ''
     tenantEmailInput.value = tenantEmail.value || ''
     isTenantDialogOpen.value = true
@@ -689,31 +643,47 @@ const updateTenantDetails = async () => {
             $toast({
                 title: 'Missing meter number',
                 description: 'Select a meter before updating tenant details.',
-                variant: "destructive"
+                variant: 'destructive',
+            })
+            return
+        }
+        if (!tenantEditable.value || !meterOwned.value) {
+            $toast({
+                title: 'Not editable',
+                description: 'You cannot edit tenant details for this meter.',
+                variant: 'destructive',
             })
             return
         }
 
         tenantUpdateLoading.value = true
-        await customerService.updateMeterTenant(currentMeterNumber, {
+        const tenant = await updateTenantByMeter(currentMeterNumber, {
             firstname: tenantNameInput.value,
-            emailaddress: tenantEmailInput.value
+            emailaddress: tenantEmailInput.value,
         })
 
-        tenantName.value = normalizeText(tenantNameInput.value)
-        tenantEmail.value = normalizeText(tenantEmailInput.value)
+        tenantName.value = buildTenantName(tenant) || normalizeText(tenantNameInput.value)
+        tenantEmail.value = normalizeText(
+            tenant?.emailaddress || tenantEmailInput.value,
+        )
         isTenantDialogOpen.value = false
         $toast({
             title: 'Tenant updated',
             description: 'Tenant details saved successfully.',
-            variant: "success"
+            variant: 'success',
         })
     } catch (error) {
         console.error('Error updating tenant details:', error)
+        const status = error?.statusCode ?? error?.status ?? error?.response?.status
+        if (status === 403) {
+            tenantEditable.value = false
+        }
         $toast({
             title: 'Update failed',
-            description: 'Unable to update tenant details. Please try again.',
-            variant: "destructive"
+            description: status === 403
+                ? 'You do not have permission to update this tenant.'
+                : 'Unable to update tenant details. Please try again.',
+            variant: 'destructive',
         })
     } finally {
         tenantUpdateLoading.value = false
@@ -1206,23 +1176,33 @@ onMounted(async () => {
     const today = new Date()
     const lastMonth = new Date()
     lastMonth.setDate(today.getDate() - 30)
-    dateRange.value = {
-        start: lastMonth.toISOString(),
-        end: today.toISOString()
-    }
-    // Initialize date inputs for the UI
+    // Set dates first without triggering activity until identity is known.
     startDate.value = lastMonth.toISOString().split('T')[0]
     endDate.value = today.toISOString().split('T')[0]
-    
-    await getMeterActivity()
+    dateRange.value = {
+        start: lastMonth.toISOString(),
+        end: today.toISOString(),
+    }
+
+    await resolveIdentityFromRoute()
+    if (normalizeText(meterNumber.value)) {
+        await loadMeterActivity()
+    } else {
+        isLoading.value = false
+    }
+    readyForDateWatch.value = true
 })
 
 // Watchers
 watch(dateRange, () => {
-    getMeterActivity()
+    if (!readyForDateWatch.value) return
+    if (normalizeText(meterNumber.value)) {
+        loadMeterActivity()
+    }
 })
 
-watch(meterNumber, () => {
+watch(meterNumber, (value) => {
+    if (!normalizeText(value)) return
     getMeterInfo()
     fetchTenantDetails()
 })
