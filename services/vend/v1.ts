@@ -1,5 +1,5 @@
 import { getVendOperatorId, getVendTerminalId, getVendUrl } from '../config'
-import { authFetch } from '../http'
+import { authFetch, vendBasicFetch } from '../http'
 
 function apiUserParams() {
   return {
@@ -9,6 +9,7 @@ function apiUserParams() {
   }
 }
 
+/** Kept for admin/legacy paths; customer history must keep using statement-api (not this). */
 export async function getMeterReport(params: Record<string, any>) {
   return authFetch(`${getVendUrl()}/MeterVend/GetMeterReport`, {
     method: 'GET',
@@ -16,8 +17,9 @@ export async function getMeterReport(params: Record<string, any>) {
   })
 }
 
+/** Vend host + Basic from ValidateUser — vendease JWT is not accepted here. */
 export async function getMeterInfo(meterNumber: string) {
-  return authFetch(`${getVendUrl()}/MeterVend/GetMeterInfo`, {
+  return vendBasicFetch(`${getVendUrl()}/MeterVend/GetMeterInfo`, {
     method: 'GET',
     params: {
       MeterNumber: meterNumber,
@@ -27,7 +29,7 @@ export async function getMeterInfo(meterNumber: string) {
 }
 
 export async function setMeterBlockState(meterNumber: string, block: boolean) {
-  return authFetch(`${getVendUrl()}/MeterVend/SetMeterBlockState`, {
+  return vendBasicFetch(`${getVendUrl()}/MeterVend/SetMeterBlockState`, {
     method: 'GET',
     params: {
       Block: block,
@@ -38,7 +40,7 @@ export async function setMeterBlockState(meterNumber: string, block: boolean) {
 }
 
 export async function getMeterTamperToken(meterNumber: string) {
-  return authFetch(`${getVendUrl()}/MeterVend/GetMeterTamperToken`, {
+  return vendBasicFetch(`${getVendUrl()}/MeterVend/GetMeterTamperToken`, {
     method: 'GET',
     params: {
       MeterNumber: meterNumber,

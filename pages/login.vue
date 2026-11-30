@@ -128,6 +128,11 @@
 </template>
 <script>
 import { authService } from '~/services/auth'
+import {
+    setVendBasicCredentials,
+    setVendeaseAccessToken,
+    clearVendeaseAccessToken,
+} from '~/services/auth/session'
 
 definePageMeta({
     layout: 'noauth'
@@ -146,31 +151,62 @@ export default{
                 return;
             }
             try{
+                // 1) Vend ValidateUser → Basic credentials for VEND_URL meter control + statement-api
                 const { result, credentials } = await authService.validateUser(this.username, this.password)
 
-                localStorage.setItem('user',btoa(result))
-                localStorage.setItem('token',result.token)
+                localStorage.setItem('user', btoa(JSON.stringify(result)))
+                // Always store Basic credentials (not a JWT). Meter block/tamper need this on VEND_URL.
+                setVendBasicCredentials(credentials)
 
-                const userType = result.actor;
+                const userType = result?.actor || result?.userInfo?.userType
+                const role = String(userType || '').toLowerCase()
 
-                if(userType === 'Customer'){
-                    const customerId = result?.userInfo?.userParent?.uniqueIdentification
-                    if (!customerId) {
+                if (role === 'customer') {
+                    // 2) Vendease identity login → Bearer access token (separate key). Do not clear Basic on failure.
+                    try {
+                        const { accessToken, result: vendeaseResult } = await authService.loginVendeaseCustomer(
+                            this.username,
+                            this.password
+                        )
+                        setVendeaseAccessToken(accessToken)
+
+                        const customerId =
+                            vendeaseResult?.userInfo?.userParent?.uniqueIdentification
+                            ?? result?.userInfo?.userParent?.uniqueIdentification
+                        if (!customerId) {
+                            this.$toast({
+                                title: 'Customer login unavailable',
+                                description: 'Login response is missing customer identity.',
+                                variant: "destructive"
+                            });
+                            return;
+                        }
+                        localStorage.setItem('customer', String(customerId));
+                        return navigateTo(`/my/${customerId}/dashboard`)
+                    } catch (vendeaseError) {
+                        // Leave vend Basic credentials in place for meter control / statement-api.
+                        clearVendeaseAccessToken()
+                        console.error('Vendease customer login failed', vendeaseError)
                         this.$toast({
-                            title: 'Customer login unavailable',
-                            description: 'Login response is missing customer identity. Customer portal login is not supported on this branch until the new auth flow lands.',
+                            title: 'Vendease sign-in failed',
+                            description: 'Vend credentials were kept, but a vendease access token could not be obtained.',
                             variant: "destructive"
                         });
                         return;
                     }
-                    localStorage.setItem('customer', customerId);
-                    return navigateTo(`/my/${customerId}/dashboard`)
                 }
-                
-                if(userType == "admin"){
+
+                if (role === 'admin' || role === 'administration') {
+                    clearVendeaseAccessToken()
                     localStorage.setItem('customer','admin');
-                    return navigateTo('');
+                    return navigateTo('/');
                 }
+
+                this.$toast({
+                    title: 'Login succeeded but role is unsupported',
+                    description: `Unrecognized user type: ${userType ?? 'missing'}`,
+                    variant: "destructive"
+                });
 
             }catch(e){
                 this.$toast({

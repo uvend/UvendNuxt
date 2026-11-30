@@ -17,6 +17,7 @@ const isDev = process.env.NODE_ENV !== 'production'
 const RUNTIME_KEYS = [
   'API_URL',
   'VEND_URL',
+  'VENDEASE_URL',
   'STATEMENT_API',
   'STATEMENT_SUMMARISED_PATH',
   'JSREPORT_URL',
