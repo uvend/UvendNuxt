@@ -225,9 +225,6 @@
 </template>
 <script>
 import _ from 'lodash';
-import { summarisedPayload } from '~/composables/summarisedPayload.js';
-import { statementService } from '~/services/statement'
-import { vendService } from '~/services/vend'
 const { debounce } = _;
 
 definePageMeta({
@@ -236,7 +233,8 @@ definePageMeta({
 export default{
     setup() {
         const { formatMoney } = useCurrency()
-        return { formatMoney }
+        const { metersWithLastVend, fetchAndCompute } = useMeterActivity()
+        return { formatMoney, metersWithLastVend, fetchAndCompute }
     },
     data(){
         return{
@@ -267,7 +265,7 @@ export default{
                 { label: 'Inactive', value: 0 }
             ],
             search: null,
-            // dates
+            // dates (UI only — fleet lastActivityAt window is fixed 90 days via useMeterActivity)
             dateRange: null,
             startDate: null,
             endDate: null,
@@ -275,143 +273,57 @@ export default{
         }
     },
     methods:{
-        async getAdminMeters(){
+        /**
+         * Fleet from vendease GET /customers/me/meters via shared useMeterActivity fetch.
+         * lastActivityAt drives active / inactive; null lastActivityAt = inactive.
+         */
+        async getMeters(force = false){
             try{
                 this.isLoading = true
-                // Fetch 90 days for activity check (last vend date); totals filtered by user date range
-                const today = new Date()
-                const activityStart = new Date(today)
-                activityStart.setDate(today.getDate() - 90)
-                const result = await statementService.getSummarisedMeterActivity({
-                    IncludeMetersWithNoActivity : true,
-                    StartDate : activityStart.toISOString(),
-                    EndDate: this.dateRange.end,
-                    ReportParentType: 4,  // customer
-                    ResponseFormatType: 0,
-                    ParentUniqueID: this.$route.params.customer_id,
-                    UtilityType: this.selectedUtility
-                })
-                this._buildFromTransactionData(summarisedPayload(result).transactionData, this.dateRange)
+                await this.fetchAndCompute(this.$route.params.customer_id, force)
+                this.applyInventoryRows(this.metersWithLastVend || [])
                 await this.getMeterComplex()
-                this.isLoading = false
             }catch(e){
-                console.error('Admin meters fetch failed', e)
+                console.error('Meters inventory fetch failed', e)
                 this.metersTotals = []
                 this.originalMetersTotals = []
                 this.filteredMeters = []
                 this.displayedMeters = []
+            }finally{
                 this.isLoading = false
             }
         },
-        async getVendMeters(){
-            try{
-                this.isLoading = true
-                const result = await vendService.getMeterReport({
-                    StartDate : this.dateRange.start,
-                    EndDate: this.dateRange.end,
-                    VendTransactionReportType: 0,
-                    UtilityType: this.selectedUtility
-                })
-                this._buildFromTransactionData(result.responseData.transactionData)
-                await this.getMeterComplex()
-                this.isLoading = false
-            }catch(e){
-                console.error('Vend meters fetch failed', e)
-                this.metersTotals = []
-                this.originalMetersTotals = []
-                this.filteredMeters = []
-                this.displayedMeters = []
-                this.isLoading = false
-            }
-        },
-        _buildFromTransactionData(transactionData, userDateRange){
-            // Reset
-            this.metersTotals = []
-            this.originalMetersTotals = []
-
-            const todayTime = new Date().getTime()
-            const DAYS_INACTIVE = 30
-            const range = userDateRange || this.dateRange
-            const userStart = range?.start ? new Date(range.start).getTime() : 0
-            const userEnd = range?.end ? new Date(range.end).getTime() : Infinity
-
-            for(const [meterKey, meterData] of Object.entries(transactionData || {})){
-                let totalAmount = 0
-                let totalUnits = 0
-                let utilityType = null
-                let meterNumber = meterKey
-                let installationId = null
-                let complexName = null
-                let firstTxn = null
-                let lastVendDate = null
-                let address0 = null
-                if(meterData && Array.isArray(meterData.transactions)){
-                    meterData.transactions.forEach(txn => {
-                        const txnDate = txn.row_creation_date || txn.transactionDate || txn.StartDate
-                        const txnTime = txnDate ? new Date(txnDate).getTime() : 0
-                        if(txnTime && (!lastVendDate || txnTime > lastVendDate)) lastVendDate = txnTime
-                        // Totals only for user-selected period
-                        if(txnTime >= userStart && txnTime <= userEnd){
-                            totalAmount += parseFloat(txn.tenderedamount || txn.transactionAmount || txn.amount || 0) || 0
-                            totalUnits += parseFloat(txn.totalunitsissued || txn.unitsIssued || txn.units || 0) || 0
-                        }
-                        if(!firstTxn) firstTxn = txn
-                    })
-                }
-                const daysSinceLastVend = lastVendDate ? (todayTime - lastVendDate) / (24 * 60 * 60 * 1000) : 999
-                const isActive = daysSinceLastVend <= DAYS_INACTIVE
-                if(firstTxn){
-                    utilityType = firstTxn.utilitytype === 1
-                        ? 'Water'
-                        : firstTxn.utilitytype === 2
-                            ? 'Gas'
-                            : 'Electricity'
-                    meterNumber = firstTxn.meternumber || meterNumber
-                    installationId = firstTxn.meterinstallationuniqueid || firstTxn.installationUniqueId || null
-                    complexName = firstTxn.complexDescription || firstTxn.complexName || null
-                    address0 = firstTxn.address0 || null
-                }
-                const row = {
-                    meterNumber: meterNumber,
-                    complexName: complexName || 'N/A',
-                    utilityType: utilityType || 'Unknown',
-                    address: address0 || 'N/A',
-                    totalUnitsIssued: Number(totalUnits.toFixed(1)),
-                    managedTenderAmount: totalAmount.toFixed(2),
-                    installationUniqueId: installationId,
-                    isActive: isActive
-                }
-                this.metersTotals.push(row)
-                this.originalMetersTotals.push(row)
-            }
-            this.filteredMeters = JSON.parse(JSON.stringify(this.originalMetersTotals))
-            // sort by complex name first, then by address, then by meter number
+        applyInventoryRows(rows){
+            const list = (Array.isArray(rows) ? rows : []).map((row) => ({
+                meterNumber: row.meterNumber,
+                complexName: row.complexName || 'N/A',
+                utilityType: row.utilityType || 'Unknown',
+                address: row.address || row.address0 || 'N/A',
+                totalUnitsIssued: row.totalUnitsIssued ?? 0,
+                managedTenderAmount: row.managedTenderAmount ?? 0,
+                installationUniqueId: row.installationUniqueId,
+                lastActivityAt: row.lastActivityAt ?? null,
+                isActive: Boolean(row.isActive),
+                is40DaysInactive: Boolean(row.is40DaysInactive),
+            }))
+            this.metersTotals = list
+            this.originalMetersTotals = JSON.parse(JSON.stringify(list))
+            this.filteredMeters = JSON.parse(JSON.stringify(list))
             this.filteredMeters.sort((a, b) => {
-                // First sort by complex name
                 const complexA = (a.complexName || '').toLowerCase()
                 const complexB = (b.complexName || '').toLowerCase()
                 if (complexA !== complexB) {
                     return complexA.localeCompare(complexB, undefined, { numeric: true, sensitivity: 'base' })
                 }
-                
-                // Then sort by address
                 const addressA = (a.address || '').toLowerCase()
                 const addressB = (b.address || '').toLowerCase()
                 if (addressA !== addressB) {
                     return addressA.localeCompare(addressB, undefined, { numeric: true, sensitivity: 'base' })
                 }
-                
-                // Finally sort by meter number
                 return (a.meterNumber || '').localeCompare(b.meterNumber || '', undefined, { numeric: true, sensitivity: 'base' })
             })
             this.displayedMeters = this.filteredMeters.slice(0, this.pageSize)
-        },
-        getMeters(){
-            this.getAdminMeters()
-            // if(localStorage.getItem('customer') === 'admin'){
-            // }else{
-            //     this.getVendMeters()
-            // }
+            this.performFiltering()
         },
         async getMeterComplex(){
             const complexSet = new Set()
@@ -594,17 +506,15 @@ export default{
         }
     },
     watch:{
-        dateRange: {
-            handler(newVal, oldVal){
-                if(newVal && oldVal && (newVal.start !== oldVal.start || newVal.end !== oldVal.end)){
-                    this.getMeters()
-                }
-            },
-            deep: true
-        },
+        // Fleet lastActivityAt window is fixed at 90 days in useMeterActivity — date UI is not a refetch.
         selectedUtility(){
-            // refetch when utility changes to reflect API-level filter
-            this.getMeters()
+            this.performFiltering()
+        },
+        selectedActivityStatus(){
+            this.performFiltering()
+        },
+        selectedMeterComplex(){
+            this.performFiltering()
         }
     }
 }

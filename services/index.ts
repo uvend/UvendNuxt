@@ -19,11 +19,16 @@ export {
   getMyInstallations,
   getMyComplex,
   getMyMeter,
+  getMyMeters,
   getMyMeterActivity,
   getMyMeterActivitySummary,
   mapInstallationIdentity,
   resolveMeterRouteIdentity,
   fetchAllMyMeterActivity,
+  unwrapMeterInventory,
+  mapMeterInventoryItem,
+  mapUtilityTypeLabel,
+  fetchMyMeterInventory,
 } from './customer'
 export { getTenantByMeter, updateTenantByMeter } from './installations'
 export { mpesaService } from './mpesa'
