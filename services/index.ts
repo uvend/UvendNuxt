@@ -15,7 +15,17 @@ export {
   unwrapActivityPage,
   unwrapActivitySummary,
   unwrapComplexList,
+  getMyInstallation,
+  getMyInstallations,
+  getMyComplex,
+  getMyMeter,
+  getMyMeterActivity,
+  getMyMeterActivitySummary,
+  mapInstallationIdentity,
+  resolveMeterRouteIdentity,
+  fetchAllMyMeterActivity,
 } from './customer'
+export { getTenantByMeter, updateTenantByMeter } from './installations'
 export { mpesaService } from './mpesa'
 export { aeonService } from './aeon'
 export { authService } from './auth'
