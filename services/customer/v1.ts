@@ -1,5 +1,12 @@
 import { getAdminAuth, getApiUrl, getCustomerApi } from '../config'
 import { authFetch, plainFetch } from '../http'
+export {
+  getMyActivity,
+  getMyActivitySummary,
+  mapPortalActivityRow,
+  unwrapActivityPage,
+  unwrapActivitySummary,
+} from './activity'
 
 function customerApiBase(): string {
   let baseUrl = getCustomerApi()

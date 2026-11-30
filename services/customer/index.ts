@@ -4,3 +4,10 @@ import * as v2 from './v2'
 
 export const customerService = createService('customer', { v1, v2 })
 export { portalMeFetch } from './portal'
+export {
+  getMyActivity,
+  getMyActivitySummary,
+  mapPortalActivityRow,
+  unwrapActivityPage,
+  unwrapActivitySummary,
+} from './activity'

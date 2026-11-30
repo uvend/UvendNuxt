@@ -230,7 +230,7 @@
                                                         <div class="flex justify-end pt-2">
                                                             <Button 
                                                                 size="sm" 
-                                                                @click.stop="viewMeter(transaction.meterinstallationuniqueid)"
+                                                                @click.stop="viewMeter(transaction.meterNumber)"
                                                                 class="text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-sm hover:shadow-md transition-all duration-200"
                                                             >
                                                                 <Icon name="lucide:eye" class="w-3 h-3 mr-1" />
@@ -266,9 +266,11 @@ import Trend from '~/components/my/charts/Trend.vue'
 import ComplexSpendingBar from '~/components/my/charts/ComplexSpendingBar.vue'
 import MeterActivityOverview from '~/components/my/charts/MeterActivityOverview.vue'
 import TotalVendsKpi from '~/components/my/charts/TotalVendsKpi.vue'
-import { summarisedPayload } from '~/composables/summarisedPayload.js'
-import { statementService } from '~/services/statement'
-import { vendService } from '~/services/vend'
+import {
+    customerService,
+    unwrapActivityPage,
+    unwrapActivitySummary,
+} from '~/services/customer'
 
 definePageMeta({
     layout: 'my'
@@ -308,62 +310,64 @@ export default {
         }
     },
     methods: {
-        async getAdminTransactions() {
-            const result = await statementService.getDbMeterActivitySummarised({
-                IncludeMetersWithNoActivity: false,
-                StartDate: this.dateRange.start,
-                EndDate: this.dateRange.end,
-                ReportParentType: 4,  // customer
-                ResponseFormatType: 0,
-                ParentUniqueID: this.$route.params.customer_id,
-                UtilityType: -1
-            })
-            
-            // Store summary data for refund calculation
-            this.summaryData = result.data.summary || {}
-            
-            // Clear existing transactions
-            this.originalTransactions = []
-            
-               // Extract all transactions from all meters
-               for (const [meterNumber, meterData] of Object.entries(result.data.transactionData)) {
-                if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                    meterData.transactions.forEach(transaction => {
-                        this.originalTransactions.push({
-                            ...transaction,
-                            meterNumber: transaction.meternumber || meterNumber,
-                            complexName: transaction.complexDescription || 'Unknown',
-                            address: transaction.address0 || 'N/A',
-                            utilityType: transaction.utilitytype === 1
-                                ? 'Water'
-                                : transaction.utilitytype === 2
-                                    ? 'Gas'
-                                    : 'Electricity',
-                            managedTenderAmount: transaction.tenderedamount || 0,
-                            totalUnitsIssued: transaction.totalunitsissued || 0,
-                            transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                            transactionID: transaction.uniqueidentification || Date.now(),
-                            commissionAmount: transaction.vendCommissionAmount || 0
-                        })
-                    })
-                }
-            }
+        activityDateParams() {
+            const start = this.dateRange?.start
+                ? String(this.dateRange.start).slice(0, 10)
+                : this.startDate
+            const end = this.dateRange?.end
+                ? String(this.dateRange.end).slice(0, 10)
+                : this.endDate
+            return { startDate: start, endDate: end }
         },
-        async getVendTransactions() {
-            const result = await vendService.getMeterReport({
-                StartDate: this.dateRange.start,
-                EndDate: this.dateRange.end,
-                VendTransactionReportType: 0,  // customer
-                UtilityType: -1
-            })
-            this.originalTransactions = result.responseData.transactionData
+        /** Pull vendease activity pages for the selected window (trend + today's list). */
+        async fetchActivityForRange() {
+            const { startDate, endDate } = this.activityDateParams()
+            const limit = 100
+            const maxPages = 10
+            let page = 1
+            let all = []
+            let hasMore = true
+
+            while (hasMore && page <= maxPages) {
+                const result = await customerService.getMyActivity({
+                    startDate,
+                    endDate,
+                    page,
+                    limit,
+                    utilityType: -1,
+                })
+                const unwrapped = unwrapActivityPage(result)
+                all = all.concat(unwrapped.items)
+                hasMore = unwrapped.hasMore
+                page += 1
+            }
+
+            return all
+        },
+        async getAdminTransactions() {
+            this.transactionsLoading = true
+            try {
+                const { startDate, endDate } = this.activityDateParams()
+                const [summaryResult, items] = await Promise.all([
+                    customerService.getMyActivitySummary({
+                        startDate,
+                        endDate,
+                        utilityType: -1,
+                    }),
+                    this.fetchActivityForRange(),
+                ])
+                this.summaryData = unwrapActivitySummary(summaryResult)
+                this.originalTransactions = items
+            } catch (err) {
+                console.error('Failed to load dashboard activity', err)
+                this.summaryData = {}
+                this.originalTransactions = []
+            } finally {
+                this.transactionsLoading = false
+            }
         },
         async getTransactions() {
             await this.getAdminTransactions()
-            // if (localStorage.getItem('customer') === 'admin') {
-            // } else {
-            //     await this.getVendTransactions()
-            // }
         },
         selectTransaction(transaction) {
             this.selectedTransaction = transaction
@@ -372,7 +376,7 @@ export default {
             this.expandedRow = this.expandedRow === index ? null : index;
         },
         viewMeter(meterNumber) {
-            navigateTo(`/my/${this.$route.params.customer_id}/meters/${meterNumber}`);
+            navigateTo(`/my/${this.$route.params.customer_id}/meters/${encodeURIComponent(meterNumber)}`);
         },
         formattedTime(dateString) {
             const date = new Date(dateString)

@@ -44,7 +44,7 @@
                          </div>
                          <div class="text-right">
                              <div class="text-sm text-gray-600">Total Records</div>
-                             <div class="text-2xl font-bold text-blue-600">{{ filteredTransactions.length }}</div>
+                             <div class="text-2xl font-bold text-blue-600">{{ totalCount }}</div>
                              <div class="text-xs text-gray-500 mt-1">Currently Shown: {{ displayedTransactions.length }}</div>
                          </div>
                      </div>
@@ -66,9 +66,17 @@
                              </tr>
                          </thead>
                          <tbody>
-                             <tr v-for="(transaction,index) in displayedTransactions" :key="transaction.meterNumber" :data-transaction-id="transaction.meterNumber" :class="['border-b border-gray-100 hover:bg-blue-50/50 cursor-pointer transition-all duration-200 group', selectedTransaction && selectedTransaction.transactionUniqueId === transaction.transactionUniqueId ? 'bg-blue-100/80 border-blue-200' : '']" @click="selectTransaction(transaction)">
+                             <tr v-for="(transaction,index) in displayedTransactions" :key="transaction.transactionUniqueId || `${transaction.meterNumber}-${transaction.transactionDate}-${index}`" :data-transaction-id="transaction.transactionUniqueId" :class="['border-b border-gray-100 hover:bg-blue-50/50 cursor-pointer transition-all duration-200 group', selectedTransaction && selectedTransaction.transactionUniqueId === transaction.transactionUniqueId ? 'bg-blue-100/80 border-blue-200' : '']" @click="selectTransaction(transaction)">
                                  <td class="py-4 px-6 text-sm font-medium text-gray-900 group-hover:text-gray-700">{{ transaction.transactionUniqueId }}</td>
-                                 <td class="py-4 px-6 text-sm font-medium text-gray-900 group-hover:text-gray-700">{{ transaction.meterNumber }}</td>
+                                 <td class="py-4 px-6 text-sm font-medium text-gray-900 group-hover:text-gray-700">
+                                     <NuxtLink
+                                         :to="`/my/${$route.params.customer_id}/meters/${encodeURIComponent(transaction.meterNumber)}`"
+                                         class="text-blue-600 hover:text-blue-800 hover:underline"
+                                         @click.stop
+                                     >
+                                         {{ transaction.meterNumber }}
+                                     </NuxtLink>
+                                 </td>
                                  <td class="py-4 px-6 text-sm text-gray-700 group-hover:text-gray-700">
                                     {{ transaction.complexName }}
                                     <p class="text-gray-500">{{ transaction.address }}</p>
@@ -94,9 +102,14 @@
                  <!-- Load More Button - Always visible at the end -->
                  <div v-if="hasMoreTransactions" class="p-6 border-t border-gray-200 flex-shrink-0 bg-gradient-to-r from-gray-50 to-gray-100">
                      <div class="flex justify-center">
-                         <Button @click="loadMore" class="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm hover:shadow-md transition-all duration-200 px-6 py-2">
-                             <Icon name="lucide:plus" class="w-4 h-4 mr-2" />
-                             Load More ({{ remainingTransactions }} remaining)
+                         <Button
+                             @click="loadMore"
+                             :disabled="isLoadingMore"
+                             class="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm hover:shadow-md transition-all duration-200 px-6 py-2 disabled:opacity-50"
+                         >
+                             <Icon v-if="isLoadingMore" name="lucide:loader-2" class="w-4 h-4 mr-2 animate-spin" />
+                             <Icon v-else name="lucide:plus" class="w-4 h-4 mr-2" />
+                             {{ isLoadingMore ? 'Loading...' : `Load More (${remainingTransactions} remaining)` }}
                          </Button>
                      </div>
                  </div>
@@ -281,7 +294,7 @@
                                 </div>
                             </div>
                             <div >
-                                <Button @click="navigateTo(`/my/${$route.params.customer_id}/meters/${selectedTransaction.meterinstallationuniqueid}`)"  class="flex-1 bg-blue-600 hover:bg-blue-">
+                                <Button @click="navigateTo(`/my/${$route.params.customer_id}/meters/${encodeURIComponent(selectedTransaction.meterNumber)}`)"  class="flex-1 bg-blue-600 hover:bg-blue-700">
                                     View meter
                                 </Button>
                             </div>
@@ -297,9 +310,11 @@
 </template>
 
 <script>
-import { summarisedPayload } from '~/composables/summarisedPayload.js';
 import { statementService } from '~/services/statement'
-import { vendService } from '~/services/vend'
+import {
+    customerService,
+    unwrapActivityPage,
+} from '~/services/customer'
 definePageMeta({
     layout: 'my'
 })
@@ -311,14 +326,15 @@ export default{
              data(){
              return {
                  transactions: [],
-                 originalTransactions: [], // Store original unfiltered data
-                 filteredTransactions: [], // Store filtered results separately
-                 displayedTransactions: [], // Store currently displayed transactions
+                 originalTransactions: [], // Accumulated vendease activity pages
+                 filteredTransactions: [], // Client-filtered (complex/search/sort)
+                 displayedTransactions: [], // Same as filtered after sort (server pages already loaded)
                  isLoading: true,
-                 // Report export state
-                 transactionResponseData: null,
+                 isLoadingMore: false,
                  isGeneratingPDF: false,
                  currentPage: 1,
+                 totalCount: 0,
+                 serverHasMore: false,
                  pageSize: 25,
                  pageSizeSelect: [
                      10,25,50,100
@@ -356,118 +372,57 @@ export default{
              }
          },
     methods:{
+            activityDateParams() {
+                const start = this.dateRange?.start
+                    ? String(this.dateRange.start).slice(0, 10)
+                    : this.startDate
+                const end = this.dateRange?.end
+                    ? String(this.dateRange.end).slice(0, 10)
+                    : this.endDate
+                return { startDate: start, endDate: end }
+            },
+            async fetchActivityPage(page, { append = false } = {}) {
+                const { startDate, endDate } = this.activityDateParams()
+                const result = await customerService.getMyActivity({
+                    startDate,
+                    endDate,
+                    page,
+                    limit: Number(this.pageSize) || 25,
+                    utilityType: this.selectedUtility,
+                })
+                const { items, total, hasMore, page: resolvedPage } = unwrapActivityPage(result)
+                this.currentPage = resolvedPage || page
+                this.totalCount = total
+                this.serverHasMore = hasMore
+
+                if (append) {
+                    this.originalTransactions = [...this.originalTransactions, ...items]
+                } else {
+                    this.originalTransactions = items
+                    this.transactions = items
+                }
+                this.transactions = this.originalTransactions
+                this.getMeterComplex()
+                this.performFiltering()
+            },
             async getAdminTransactions(){
              this.isLoading = true;
-             const result = await statementService.getSummarisedMeterActivity({
-                 IncludeMetersWithNoActivity : false,
-                 StartDate : this.dateRange.start,
-                 EndDate: this.dateRange.end,
-                 ReportParentType: 4,  // customer
-                 ResponseFormatType: 0,
-                 ParentUniqueID: this.$route.params.customer_id,
-                 UtilityType: this.selectedUtility
-             })
-            const payload = summarisedPayload(result)
-            // Keep full response for report generation
-            this.transactionResponseData = payload
-             
-             // Clear existing transactions
-             this.transactions = []
-             this.originalTransactions = []
-             
-             // Extract all transactions from all meters
-             for (const [meterNumber, meterData] of Object.entries(payload.transactionData || {})) {
-                 if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                     meterData.transactions.forEach(transaction => {
-                         const flattenedTransaction = {
-                             ...transaction,
-                             meterNumber: transaction.meternumber || meterNumber,
-                             complexName: transaction.complexDescription || 'Unknown',
-                             address: transaction.address0 || 'N/A',
-                             utilityType: transaction.utilitytype === 1
-                                 ? 'Water'
-                                 : transaction.utilitytype === 2
-                                     ? 'Gas'
-                                     : 'Electricity',
-                             managedTenderAmount: transaction.tenderedamount || 0,
-                             totalUnitsIssued: transaction.totalunitsissued || 0,
-                             transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                             transactionID: transaction.uniqueidentification || Date.now(),
-                             transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                             commissionAmount: transaction.vendCommissionAmount || 0,
-                             commissionAmountEx: transaction.vendCommissionAmount || 0
-                         }
-                         this.transactions.push(flattenedTransaction)
-                         this.originalTransactions.push(flattenedTransaction)
-                     })
-                 }
+             this.currentPage = 1
+             this.serverHasMore = false
+             this.totalCount = 0
+             try {
+                 await this.fetchActivityPage(1, { append: false })
+             } catch (err) {
+                 console.error('Failed to load activity', err)
+                 this.originalTransactions = []
+                 this.transactions = []
+                 this.filteredTransactions = []
+                 this.displayedTransactions = []
+                 this.totalCount = 0
+                 this.serverHasMore = false
+             } finally {
+                 this.isLoading = false;
              }
-             
-             this.filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions)); // Initialize with deep copy of original data
-             // Sort by date based on selected sort order
-             this.filteredTransactions.sort((a, b) => {
-                 const dateA = new Date(a.transactionDate || 0);
-                 const dateB = new Date(b.transactionDate || 0);
-                 return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
-             });
-             this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize); // Initialize displayed transactions
-             await this.getMeterComplex()
-             this.isLoading = false;
-         },
-                
-        async getVendTransactions(){
-             this.isLoading = true;
-             const result = await vendService.getMeterReport({
-                 StartDate : this.dateRange.start,
-                 EndDate: this.dateRange.end,
-                 VendTransactionReportType: 0,  // customer
-                 UtilityType: this.selectedUtility
-             })
-             
-            // Keep full response for report generation
-            this.transactionResponseData = result.responseData
-
-            // Clear existing transactions
-             this.transactions = []
-             this.originalTransactions = []
-             
-             // Extract all transactions from all meters
-             for (const [meterNumber, meterData] of Object.entries(result.responseData.transactionData)) {
-                 if (meterData.transactions && Array.isArray(meterData.transactions)) {
-                     meterData.transactions.forEach(transaction => {
-                         const flattenedTransaction = {
-                             ...transaction,
-                             meterNumber: transaction.meternumber || meterNumber,
-                             complexName: transaction.complexDescription || 'Unknown',
-                             utilityType: transaction.utilitytype === 1
-                                 ? 'Water'
-                                 : transaction.utilitytype === 2
-                                     ? 'Gas'
-                                     : 'Electricity',
-                             managedTenderAmount: transaction.tenderedamount || 0,
-                             totalUnitsIssued: transaction.totalunitsissued || 0,
-                             transactionDate: transaction.row_creation_date || new Date().toISOString(),
-                             transactionID: transaction.uniqueidentification || Date.now(),
-                             transactionUniqueId: transaction.uniqueidentification || Date.now(),
-                             commissionAmount: transaction.vendCommissionAmount || 0,
-                             commissionAmountEx: transaction.vendCommissionAmount || 0
-                         }
-                         this.transactions.push(flattenedTransaction)
-                         this.originalTransactions.push(flattenedTransaction)
-                     })
-                 }
-             }
-             
-             this.filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions)); // Initialize with deep copy of original data
-             // Sort by date based on selected sort order
-             this.filteredTransactions.sort((a, b) => {
-                 const dateA = new Date(a.transactionDate || 0);
-                 const dateB = new Date(b.transactionDate || 0);
-                 return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
-             });
-             this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize); // Initialize displayed transactions
-             await this.getMeterComplex()
-             this.isLoading = false;
          },
         async getStatementPDF(){
             this.isGeneratingPDF = true;
@@ -508,11 +463,6 @@ export default{
         },
         getTransactions(){
             this.getAdminTransactions()
-            // if(localStorage.getItem('customer') === 'admin'){
-            // }
-            // else{
-            //     this.getVendTransactions()
-            // }
         },
         changePage(page){
             if (page >= 1 && page <= this.totalPages) {
@@ -536,16 +486,18 @@ export default{
              // Convert Set back to array
              this.meterComplexes = Array.from(complexSet).sort();
          },
-        loadMore(){
-            // Add more transactions to the displayed list
-            const startIndex = this.displayedTransactions.length;
-            const endIndex = startIndex + this.pageSize;
-            const newTransactions = this.filteredTransactions.slice(startIndex, endIndex);
-            
-            // Append new transactions to the displayed list
-            this.displayedTransactions = [...this.displayedTransactions, ...newTransactions];
+        async loadMore(){
+            if (!this.serverHasMore || this.isLoadingMore) return
+            this.isLoadingMore = true
+            try {
+                await this.fetchActivityPage(this.currentPage + 1, { append: true })
+            } catch (err) {
+                console.error('Failed to load more activity', err)
+            } finally {
+                this.isLoadingMore = false
+            }
         },
-                                   clearFilters(){
+                                   async clearFilters(){
              this.selectedUtility = -1;
              this.selectedMeterComplex = null;
              this.search = '';
@@ -560,72 +512,35 @@ export default{
              this.startDate = lastMonth.toISOString().split('T')[0];
              this.endDate = today.toISOString().split('T')[0];
              this.updateDateRange();
-             
-            // Reset filtered transactions to show all original transactions with deep copy
-            this.filteredTransactions = [];
-            this.$nextTick(() => {
-                this.filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions));
-                // Sort by date based on selected sort order
-                this.filteredTransactions.sort((a, b) => {
-                    const dateA = new Date(a.transactionDate || 0);
-                    const dateB = new Date(b.transactionDate || 0);
-                    return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
-                });
-                this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize); // Reset displayed transactions
-            });
-             // Reset transactions to original state as well
-             this.transactions = JSON.parse(JSON.stringify(this.originalTransactions));
+             // dateRange watcher refetches; if dates unchanged still refresh
+             await this.getAdminTransactions()
          },
-                                                                       applyFilters(){
-             this.currentPage = 1;
-             // Reset to original data first, then apply filters
-             this.filteredTransactions = [];
-             this.$nextTick(() => {
-                 this.performFiltering();
-             });
+                                                                       async applyFilters(){
+             // Utility + dates go to the API; complex/search stay client-side on loaded pages
+             await this.getAdminTransactions()
          },
                                                                                performFiltering(){
-             console.log('Performing filtering:', {
-                 total: this.originalTransactions.length,
-                 selectedUtility: this.selectedUtility,
-                 selectedMeterComplex: this.selectedMeterComplex,
-                 search: this.search
-             });
-             
-             // Always start with a deep copy of the original transactions to prevent any reference issues
-             let filteredTransactions = JSON.parse(JSON.stringify(this.originalTransactions));
+             let filteredTransactions = [...this.originalTransactions];
 
-             // Apply all filters sequentially to the original data
-             
-             // Filter by complex name
+             // Filter by complex name (client-side on loaded pages)
              if (this.selectedMeterComplex) {
                  filteredTransactions = filteredTransactions.filter(transaction => {
                      return transaction.complexName === this.selectedMeterComplex;
                  });
              }
 
-             // Filter by utility type
-             if (this.selectedUtility !== -1) {
-                 filteredTransactions = filteredTransactions.filter(transaction => {
-                     if (this.selectedUtility === 0) {
-                         return transaction.utilityType === 'Electricity';
-                     } else if (this.selectedUtility === 1) {
-                         return transaction.utilityType === 'Water';
-                     } else if (this.selectedUtility === 2) {
-                         return transaction.utilityType === 'Gas';
-                     }
-                     return true;
-                 });
-             }
-
-                           // If search phrase is provided, filter by transaction ID, meter number, complex name, or address
+             // Search on loaded pages
              if (this.search && this.search.trim() !== '') {
                  filteredTransactions = filteredTransactions.filter(transaction => {
                      const searchLower = this.search.toLowerCase();
                       const transactionId = transaction.transactionUniqueId ? transaction.transactionUniqueId.toString().toLowerCase() : '';
-                     const meterNumber = transaction.meterNumber ? transaction.meterNumber.toLowerCase() : '';
+                     const meterNumber = transaction.meterNumber ? String(transaction.meterNumber).toLowerCase() : '';
                       const complexName = transaction.complexName ? transaction.complexName.toLowerCase() : '';
-                     const address = transaction.installationAdress && transaction.installationAdress[0] ? transaction.installationAdress[0].toLowerCase() : '';
+                     const address = transaction.address
+                         ? String(transaction.address).toLowerCase()
+                         : (transaction.installationAdress && transaction.installationAdress[0]
+                             ? transaction.installationAdress[0].toLowerCase()
+                             : '');
                      
                       return transactionId.includes(searchLower) || 
                              meterNumber.includes(searchLower) || 
@@ -634,23 +549,16 @@ export default{
                  });
              }
              
-            // Sort by date based on selected sort order
             filteredTransactions.sort((a, b) => {
                 const dateA = new Date(a.transactionDate || 0);
                 const dateB = new Date(b.transactionDate || 0);
                 return this.sortOrder === 'latest' ? dateB - dateA : dateA - dateB;
             });
 
-            // Completely replace the filtered transactions array with a fresh copy
-            this.filteredTransactions = [];
-            this.$nextTick(() => {
-                this.filteredTransactions = JSON.parse(JSON.stringify(filteredTransactions));
-                this.displayedTransactions = this.filteredTransactions.slice(0, this.pageSize); // Reset displayed transactions
-            });
+            this.filteredTransactions = filteredTransactions;
+            this.displayedTransactions = filteredTransactions;
          },
         debouncedSearch(){
-            // Apply search filtering automatically as user types
-            this.currentPage = 1;
             this.performFiltering();
         },
         
@@ -774,18 +682,18 @@ export default{
     },
          computed:{
          totalPages() {
-             return Math.ceil(this.filteredTransactions.length / this.pageSize);
+             const size = Number(this.pageSize) || 25
+             return Math.ceil((this.totalCount || 0) / size);
          },
          paginated(){
-             const startIndex = (this.currentPage - 1) * this.pageSize;
-             const endIndex = startIndex + this.pageSize;
-             return this.filteredTransactions.slice(startIndex, endIndex); // Paginate filtered payments
+             return this.displayedTransactions
          },
          hasMoreTransactions() {
-             return this.displayedTransactions.length < this.filteredTransactions.length;
+             return this.serverHasMore
          },
          remainingTransactions() {
-             return this.filteredTransactions.length - this.displayedTransactions.length;
+             const remaining = (this.totalCount || 0) - (this.originalTransactions?.length || 0)
+             return remaining > 0 ? remaining : 0
          }
 
     },
@@ -799,6 +707,15 @@ export default{
                  }
              },
              deep: true
+         },
+         // Utility dropdown refetches with utilityType
+         selectedUtility() {
+             if (!this.dateRange) return
+             this.getAdminTransactions()
+         },
+         pageSize() {
+             if (!this.dateRange) return
+             this.getAdminTransactions()
          }
      }
 }
