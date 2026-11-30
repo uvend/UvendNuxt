@@ -1,0 +1,143 @@
+import { portalMeFetch } from './portal'
+
+export type PortalActivityQuery = {
+  startDate: string
+  endDate: string
+  page?: number
+  limit?: number
+  utilityType?: number | string
+}
+
+function toYmd(value: unknown): string {
+  if (value == null) return ''
+  const raw = String(value)
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10)
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 10)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function mapUtilityType(value: unknown): string {
+  if (value === 1 || value === '1' || String(value).toLowerCase() === 'water') return 'Water'
+  if (value === 2 || value === '2' || String(value).toLowerCase() === 'gas') return 'Gas'
+  return 'Electricity'
+}
+
+/** Map a vendease activity row onto the portal table cell fields. */
+export function mapPortalActivityRow(row: Record<string, any> = {}) {
+  const meterNumber = row.meternumber ?? row.meterNumber ?? row.meter_number ?? ''
+  const tendered = row.tenderedAmount ?? row.tenderedamount ?? row.amount ?? 0
+  const commission = row.vendCommissionAmount ?? row.commissionAmount ?? 0
+  const units = row.totalUnitsIssued ?? row.totalunitsissued ?? row.units ?? 0
+  const at = row.at ?? row.transactionDate ?? row.row_creation_date ?? null
+  const id =
+    row.id
+    ?? row.transactionUniqueId
+    ?? row.uniqueidentification
+    ?? `${meterNumber}-${at ?? ''}`
+
+  return {
+    ...row,
+    meterNumber,
+    complexName:
+      row.complexName
+      ?? row.complexname
+      ?? row.complex
+      ?? row.complexDescription
+      ?? 'Unknown',
+    address: row.address ?? row.address0 ?? 'N/A',
+    utilityType: mapUtilityType(row.utilityType ?? row.utilitytype),
+    managedTenderAmount: tendered,
+    totalUnitsIssued: units,
+    transactionDate: at,
+    transactionID: id,
+    transactionUniqueId: id,
+    commissionAmount: commission,
+    commissionAmountEx: commission,
+    // Prefer meter number for portal meter links (ticket).
+    meterinstallationuniqueid:
+      row.meterinstallationuniqueid
+      ?? row.installationUniqueId
+      ?? meterNumber,
+  }
+}
+
+export function unwrapActivityPage(result: any) {
+  const root = result?.data && !Array.isArray(result.data) && (result.data.items || result.data.rows)
+    ? result.data
+    : result
+  const rawItems = root?.items ?? root?.rows ?? root?.data ?? (Array.isArray(result) ? result : [])
+  const items = (Array.isArray(rawItems) ? rawItems : []).map(mapPortalActivityRow)
+  const page = Number(root?.page ?? result?.page ?? 1) || 1
+  const limit = Number(root?.limit ?? result?.limit ?? items.length) || items.length || 25
+  const total = Number(root?.total ?? root?.totalCount ?? result?.total ?? items.length) || items.length
+  const hasMore = Boolean(
+    root?.hasMore
+    ?? result?.hasMore
+    ?? (page * limit < total)
+  )
+  return { items, page, limit, total, hasMore }
+}
+
+function utilBucket(source: Record<string, any> | undefined, ...keys: string[]) {
+  if (!source || typeof source !== 'object') return { vendamount: 0, units: 0 }
+  for (const key of keys) {
+    const hit = source[key]
+    if (hit && typeof hit === 'object') {
+      return {
+        vendamount: hit.vendamount ?? hit.vendAmount ?? hit.amount ?? 0,
+        units: hit.units ?? hit.totalUnits ?? hit.totalUnitsIssued ?? 0,
+      }
+    }
+  }
+  return { vendamount: 0, units: 0 }
+}
+
+/** Normalize summary so dashboard KPIs can keep reading utilities.*.vendamount / units. */
+export function unwrapActivitySummary(result: any) {
+  if (!result || typeof result !== 'object') return {}
+  let raw = result
+  if (result.summary && typeof result.summary === 'object') raw = result.summary
+  else if (result.data?.summary && typeof result.data.summary === 'object') raw = result.data.summary
+  else if (result.data && typeof result.data === 'object' && !Array.isArray(result.data)) raw = result.data
+
+  const utilitiesSrc = raw.utilities ?? raw.Utilities ?? {}
+  return {
+    ...raw,
+    vendRefund: raw.vendRefund ?? raw.vendrefund ?? raw.refund ?? 0,
+    utilities: {
+      water: utilBucket(utilitiesSrc, 'water', 'Water', 'WATER'),
+      electricity: utilBucket(utilitiesSrc, 'electricity', 'Electricity', 'ELECTRICITY'),
+      gas: utilBucket(utilitiesSrc, 'gas', 'Gas', 'GAS'),
+    },
+  }
+}
+
+/** Vendease GET /customers/me/activity — flat page of vends. */
+export async function getMyActivity(params: PortalActivityQuery) {
+  return portalMeFetch('activity', {
+    method: 'GET',
+    query: {
+      startDate: toYmd(params.startDate),
+      endDate: toYmd(params.endDate),
+      page: params.page ?? 1,
+      limit: params.limit ?? 25,
+      utilityType: params.utilityType ?? -1,
+    },
+  })
+}
+
+/** Vendease GET /customers/me/activity/summary — dashboard KPI totals. */
+export async function getMyActivitySummary(params: Omit<PortalActivityQuery, 'page' | 'limit'>) {
+  return portalMeFetch('activity/summary', {
+    method: 'GET',
+    query: {
+      startDate: toYmd(params.startDate),
+      endDate: toYmd(params.endDate),
+      utilityType: params.utilityType ?? -1,
+    },
+  })
+}
