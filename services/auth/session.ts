@@ -2,6 +2,10 @@
 
 export const VEND_BASIC_TOKEN_KEY = 'token'
 export const VENDEASE_ACCESS_TOKEN_KEY = 'vendeaseToken'
+/** Admin-only: vendease public customer id for X-Act-As-Customer while in the portal. */
+export const ACT_AS_CUSTOMER_PUBLIC_ID_KEY = 'actAsCustomerPublicId'
+/** Remembered when leaving portal so "Back to Customer" can restore act-as. */
+export const LAST_ACT_AS_CUSTOMER_PUBLIC_ID_KEY = 'lastActAsCustomerPublicId'
 
 export function getVendBasicCredentials(): string | null {
   if (!import.meta.client) return null
@@ -32,6 +36,60 @@ export function extractVendeaseAccessToken(result: Record<string, unknown> | nul
   const candidates = [result.accessToken, result.token, result.access_token]
   for (const value of candidates) {
     if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return null
+}
+
+export function isAdminSession(): boolean {
+  if (!import.meta.client) return false
+  return localStorage.getItem('customer') === 'admin'
+}
+
+export function getActAsCustomerPublicId(): string | null {
+  if (!import.meta.client) return null
+  const value = localStorage.getItem(ACT_AS_CUSTOMER_PUBLIC_ID_KEY)
+  return value && value.trim() ? value.trim() : null
+}
+
+/** Set while an admin is viewing a customer portal. Not used for real customer sessions. */
+export function setActAsCustomerPublicId(publicId: string) {
+  localStorage.setItem(ACT_AS_CUSTOMER_PUBLIC_ID_KEY, String(publicId))
+}
+
+export function clearActAsCustomerPublicId() {
+  localStorage.removeItem(ACT_AS_CUSTOMER_PUBLIC_ID_KEY)
+}
+
+export function getLastActAsCustomerPublicId(): string | null {
+  if (!import.meta.client) return null
+  const value = localStorage.getItem(LAST_ACT_AS_CUSTOMER_PUBLIC_ID_KEY)
+  return value && value.trim() ? value.trim() : null
+}
+
+export function setLastActAsCustomerPublicId(publicId: string) {
+  localStorage.setItem(LAST_ACT_AS_CUSTOMER_PUBLIC_ID_KEY, String(publicId))
+}
+
+export function clearLastActAsCustomerPublicId() {
+  localStorage.removeItem(LAST_ACT_AS_CUSTOMER_PUBLIC_ID_KEY)
+}
+
+/**
+ * Resolve vendease public id from a customer list/search row.
+ * Route `/my/:customer_id` may still be numeric and is not assumed to be this value.
+ */
+export function resolveCustomerPublicId(customer: Record<string, unknown> | null | undefined): string | null {
+  if (!customer || typeof customer !== 'object') return null
+  const candidates = [
+    customer.publicId,
+    customer.public_id,
+    customer.publicUniqueId,
+    customer.uniqueIdentification,
+    customer.id,
+  ]
+  for (const value of candidates) {
+    if (value == null || value === '') continue
+    return String(value)
   }
   return null
 }

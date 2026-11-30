@@ -511,24 +511,15 @@ export default{
             this.statement.totalValue = s.tenderedamount
             this.statement.surchargeAmount = s.surcharge0AmountInclVat
             this.statement.commissionAmount = s.vendCommissionAmountIncVat
-            
-            // Customer condition for ID 5480
-            const customerId = parseInt(this.$route.params.customer_id)
-            if (customerId === 5480) {
-                // Special logic for customer 5480
-                this.statement.commissionPerc = s.surcharge0?.percentage
-                this.statement.commissionAmount = s.surcharge0AmountInclVat
-                this.statement.totalVendAMount = s.grossvendamount || s.vendamount
-                this.statement.totalDueToCustomer = (s.grossvendamount || s.vendamount) - (s.surcharge0AmountInclVat ?? 0)
-                this.statement.totalDueToUvend = s.surcharge0AmountInclVat
-            } else {
-                // Default logic for all other customers
-                this.statement.commissionPerc = s.vendCommission?.rate
-                this.statement.commissionAmount = s.vendCommissionAmountIncVat
-                this.statement.totalVendAMount = s.vendamount
-                this.statement.totalDueToCustomer = s.vendRefund
-                this.statement.totalDueToUvend = (s.vendCommissionAmountIncVat ?? 0) + (s.nonManagedTenderedAmountToVendor ?? 0)
-            }
+            // Summary fields only — no per-route-id special cases (vendease public ids ≠ numeric route id).
+            this.statement.commissionPerc = s.vendCommission?.rate
+            this.statement.surchargePerc = s.surcharge0?.percentage ?? this.statement.surchargePerc
+            this.statement.commissionAmount = s.vendCommissionAmountIncVat
+            this.statement.totalVendAMount = s.vendamount
+            this.statement.totalDueToCustomer = s.vendRefund
+            this.statement.totalDueToUvend =
+                s.amountDueToUvend
+                ?? ((s.vendCommissionAmountIncVat ?? 0) + (s.nonManagedTenderedAmountToVendor ?? 0))
             
             
             this.statement.startDate = this.dateRange.start

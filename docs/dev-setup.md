@@ -53,12 +53,13 @@ pnpm run dev:host
 
 ## Auth status (read before testing login)
 
-Dual session (MYV-103):
+Dual session (MYV-103) + portal me client (MYV-104):
 
 1. **Vend** `ValidateUser` → Basic credentials in `localStorage.token` (statement-api + meter info/block/tamper on `VEND_URL`).
-2. **Customer only:** vendease `POST {VENDEASE_URL}/identity/auth/login` with `actor: "customer"` → JWT in `localStorage.vendeaseToken`. Use `vendeaseFetch` (Bearer) for future `/customers` calls.
+2. **Customer only:** vendease `POST {VENDEASE_URL}/identity/auth/login` with `actor: "customer"` → JWT in `localStorage.vendeaseToken`.
 3. Failed vendease login **does not** clear the vend Basic credential.
-4. History screens stay on **statement-api**; do not re-enable `GetMeterReport` for customer history.
+4. Portal vendease reads use `portalMeFetch` → `/customers/me/**` with Bearer only. Admins who open a customer also send `X-Act-As-Customer` (public id). Leaving the portal clears that header.
+5. History screens stay on **statement-api** until cutover; meter info/block/tamper never use `portalMeFetch`.
 
 Set `VENDEASE_URL` in `.env` for customer portal login. Admin login uses ValidateUser only.
 
