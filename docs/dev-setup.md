@@ -53,14 +53,14 @@ pnpm run dev:host
 
 ## Auth status (read before testing login)
 
-`pages/login.vue` already expects a **new-style** login payload (`result.token`, `result.actor`). On this branch (with `feature/jared/api-services` merged in), `services/auth` still calls Vend **`ValidateUser` with Basic auth** — that does not match the new response shape.
+Dual session (MYV-103):
 
-The next ticket switches auth to Bearer / `/customers` and the new login response on `feature/jared/api-services` before that work goes to `main`. Until then:
+1. **Vend** `ValidateUser` → Basic credentials in `localStorage.token` (statement-api + meter info/block/tamper on `VEND_URL`).
+2. **Customer only:** vendease `POST {VENDEASE_URL}/identity/auth/login` with `actor: "customer"` → JWT in `localStorage.vendeaseToken`. Use `vendeaseFetch` (Bearer) for future `/customers` calls.
+3. Failed vendease login **does not** clear the vend Basic credential.
+4. History screens stay on **statement-api**; do not re-enable `GetMeterReport` for customer history.
 
-- **Do not deploy or use this branch for login / DEV QA.** Admin login will be broken.
-- Customer login (`actor === 'Customer'`) needs `result.userInfo.userParent.uniqueIdentification`. If that shape is missing, login shows a toast and does not navigate (guarded in `login.vue`). Treat customer portal login as unsupported here for now.
-
-After the auth switch lands, revisit this runbook and re-enable the smoke steps below.
+Set `VENDEASE_URL` in `.env` for customer portal login. Admin login uses ValidateUser only.
 
 ## `APP_ENV` / pages tree
 
@@ -86,4 +86,5 @@ Identifiers such as `API_URL` / `STATEMENT_API` in source are rewritten to `glob
 ## Do not
 
 - Commit real hosts, passwords, or `ADMIN_AUTH` into git.
-- Deploy or smoke-test **login** on this branch until the Bearer / `/customers` auth switch from `feature/jared/api-services` is in place.
+- Send vendease JWT to `VEND_URL`, or vend Basic to vendease.
+- Re-enable customer-history `GetMeterReport` calls (statement-api remains the source until cutover).

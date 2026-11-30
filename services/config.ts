@@ -4,6 +4,7 @@ declare const API_URL: string
 declare const STATEMENT_API: string
 declare const STATEMENT_SUMMARISED_PATH: string
 declare const VEND_URL: string
+declare const VENDEASE_URL: string
 declare const MPESA_URL: string
 declare const CUSTOMER_API: string
 declare const ADMIN_AUTH: string
@@ -29,6 +30,11 @@ export function getStatementSummarisedPath(): string {
 
 export function getVendUrl(): string {
   return normalizeBaseUrl(VEND_URL)
+}
+
+/** Vendease identity /customers base (Bearer). Never send this JWT to VEND_URL. */
+export function getVendeaseUrl(): string {
+  return normalizeBaseUrl(VENDEASE_URL)
 }
 
 export function getMpesaUrl(): string {
