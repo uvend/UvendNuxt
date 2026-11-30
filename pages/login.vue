@@ -132,6 +132,8 @@ import {
     setVendBasicCredentials,
     setVendeaseAccessToken,
     clearVendeaseAccessToken,
+    clearActAsCustomerPublicId,
+    clearLastActAsCustomerPublicId,
 } from '~/services/auth/session'
 
 definePageMeta({
@@ -157,6 +159,9 @@ export default{
                 localStorage.setItem('user', btoa(JSON.stringify(result)))
                 // Always store Basic credentials (not a JWT). Meter block/tamper need this on VEND_URL.
                 setVendBasicCredentials(credentials)
+                // Fresh session — never inherit a previous admin act-as header.
+                clearActAsCustomerPublicId()
+                clearLastActAsCustomerPublicId()
 
                 const userType = result?.actor || result?.userInfo?.userType
                 const role = String(userType || '').toLowerCase()
@@ -181,6 +186,8 @@ export default{
                             });
                             return;
                         }
+                        // Customer JWT already scopes /customers/me — never send X-Act-As-Customer.
+                        clearActAsCustomerPublicId()
                         localStorage.setItem('customer', String(customerId));
                         return navigateTo(`/my/${customerId}/dashboard`)
                     } catch (vendeaseError) {
@@ -198,6 +205,7 @@ export default{
 
                 if (role === 'admin' || role === 'administration') {
                     clearVendeaseAccessToken()
+                    clearActAsCustomerPublicId()
                     localStorage.setItem('customer','admin');
                     return navigateTo('/');
                 }

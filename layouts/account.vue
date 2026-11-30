@@ -68,18 +68,30 @@
     </div>
 </template>
 <script>
+import {
+    clearActAsCustomerPublicId,
+    getLastActAsCustomerPublicId,
+    setActAsCustomerPublicId,
+} from '~/services/auth/session'
+
 export default{
     methods: {
         goToLastCustomer() {
             // Get the last customer from localStorage or go to customer selection
             const lastCustomer = localStorage.getItem('lastCustomerId')
+            const lastActAs = getLastActAsCustomerPublicId()
             if (lastCustomer) {
+                if (lastActAs) {
+                    setActAsCustomerPublicId(lastActAs)
+                }
                 this.$router.push(`/my/${lastCustomer}/dashboard`)
             } else {
+                clearActAsCustomerPublicId()
                 this.$router.push('/')
             }
         },
         goToCustomerSelection() {
+            clearActAsCustomerPublicId()
             // Navigate to customer selection page
             this.$router.push('/')
         }

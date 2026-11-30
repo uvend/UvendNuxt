@@ -16,7 +16,7 @@
                 <div class="">
                     <MySkeletenCardList v-if="isLoading" :columns="1"/>
                     <div v-else class="customer-container hide-scrollbar">
-                        <MyCustomerCard class="my-2 cursor-pointer" v-for="customer in customers" :customer="customer" @click="navigateTo(`/my/${customer.id}/dashboard`)"/> 
+                        <MyCustomerCard class="my-2 cursor-pointer" v-for="customer in customers" :customer="customer" @click="openCustomer(customer)"/>
                     </div>
                 </div>
             </div>
@@ -26,6 +26,12 @@
 <script>
 import { debounce } from 'lodash'
 import { customerService } from '~/services/customer'
+import {
+    isAdminSession,
+    resolveCustomerPublicId,
+    setActAsCustomerPublicId,
+    clearActAsCustomerPublicId,
+} from '~/services/auth/session'
 export default {
     data() {
         return {
@@ -35,9 +41,26 @@ export default {
         }
     },
     mounted() {
+        // Customer selection is outside the portal — never keep act-as armed here.
+        clearActAsCustomerPublicId()
         this.getCustomers()
     },
     methods: {
+        openCustomer(customer) {
+            // Numeric route id may remain for Vue; vendease act-as needs the public id.
+            const routeId = customer?.id
+            const publicId = resolveCustomerPublicId(customer)
+            if (isAdminSession()) {
+                if (!publicId) {
+                    console.error('Customer row is missing a public id for X-Act-As-Customer')
+                    return
+                }
+                setActAsCustomerPublicId(publicId)
+            } else {
+                clearActAsCustomerPublicId()
+            }
+            return navigateTo(`/my/${routeId}/dashboard`)
+        },
         async getCustomers() {
             try {
                 const result = await customerService.listCustomers({

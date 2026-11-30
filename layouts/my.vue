@@ -199,6 +199,12 @@
 </template>
 <script>
 import InactiveMetersPopupTrigger from '~/components/my/InactiveMetersPopupTrigger.vue'
+import {
+    clearActAsCustomerPublicId,
+    clearLastActAsCustomerPublicId,
+    getActAsCustomerPublicId,
+    setLastActAsCustomerPublicId,
+} from '~/services/auth/session'
 
 export default{
     components: { InactiveMetersPopupTrigger },
@@ -228,21 +234,33 @@ export default{
             }
             console.log('Sidebar expanded:', this.sidebarExpanded);
         },
+        leavePortalClearActAs() {
+            const currentActAs = getActAsCustomerPublicId()
+            if (currentActAs) {
+                setLastActAsCustomerPublicId(currentActAs)
+            }
+            // Leaving the portal must drop X-Act-As-Customer for subsequent vendease calls.
+            clearActAsCustomerPublicId()
+        },
         goToAdmin() {
             // Store the current customer ID before navigating to admin
             const currentCustomerId = this.$route.params.customer_id;
             if (currentCustomerId) {
                 localStorage.setItem('lastCustomerId', currentCustomerId);
             }
+            this.leavePortalClearActAs()
             this.$router.push('/admin/account');
         },
         goToCustomerSelection(){
+            this.leavePortalClearActAs()
             this.$router.push('/')
         },
         logout() {
             // Clear customer data and navigate to login
             localStorage.removeItem('customer');
             localStorage.removeItem('lastCustomerId');
+            clearActAsCustomerPublicId()
+            clearLastActAsCustomerPublicId()
             this.$router.push('/login');
         }
     },
