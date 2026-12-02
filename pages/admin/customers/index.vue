@@ -174,7 +174,7 @@
                     variant="ghost"
                     size="sm"
                     class="rounded-lg h-8 w-8 p-0 text-gray-500 hover:text-gray-800"
-                    title="Edit"
+                    :title="canWrite ? 'Edit' : 'Requires customers:write'"
                     :disabled="!canWrite"
                     @click="openEdit(row.id)"
                   >
@@ -247,8 +247,8 @@ import CustomerMainInfoModal from '~/components/admin/customers/CustomerMainInfo
 import {
   listAdminCustomers,
   vendeaseErrorMessage,
-  vendeaseErrorStatus,
 } from '~/services/customer'
+import { hasCustomersWriteAccess } from '~/services/auth/v1'
 import {
   getVendeaseAccessToken,
   isAdminSession,
@@ -268,7 +268,7 @@ const pageSize = ref(10)
 const pageSizeSelect = [10, 25, 50, 100]
 const isLoading = ref(true)
 const listError = ref('')
-const canWrite = ref(true)
+const canWrite = ref(false)
 const modalOpen = ref(false)
 const editingId = ref(null)
 const modalMode = ref('create')
@@ -347,9 +347,6 @@ async function fetchCustomers() {
     total.value = 0
     totalPages.value = 1
     listError.value = vendeaseErrorMessage(error)
-    if (vendeaseErrorStatus(error) === 403) {
-      canWrite.value = false
-    }
   } finally {
     isLoading.value = false
   }
@@ -406,7 +403,21 @@ function onForbidden() {
   canWrite.value = false
 }
 
+async function resolveWriteAccess() {
+  if (!getVendeaseAccessToken()) {
+    canWrite.value = false
+    return
+  }
+  try {
+    canWrite.value = await hasCustomersWriteAccess()
+  } catch (error) {
+    console.error('resolveWriteAccess', error)
+    canWrite.value = false
+  }
+}
+
 onMounted(() => {
+  resolveWriteAccess()
   fetchCustomers()
 })
 </script>
