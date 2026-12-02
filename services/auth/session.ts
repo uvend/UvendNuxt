@@ -30,6 +30,40 @@ export function clearVendeaseAccessToken() {
   localStorage.removeItem(VENDEASE_ACCESS_TOKEN_KEY)
 }
 
+const VENDEASE_ADMIN_LOGIN_FAILED_KEY = 'vendeaseAdminLoginFailed'
+const VENDEASE_ADMIN_VEND_ONLY_KEY = 'vendeaseAdminVendOnly'
+
+function sessionGet(key: string): string | null {
+  if (!import.meta.client) return null
+  return sessionStorage.getItem(key)
+}
+
+/** Remember a failed admin vendease login for the banner on `/` and `/admin/customers`. */
+export function markVendeaseAdminLoginFailed() {
+  sessionStorage.setItem(VENDEASE_ADMIN_LOGIN_FAILED_KEY, '1')
+  sessionStorage.removeItem(VENDEASE_ADMIN_VEND_ONLY_KEY)
+}
+
+export function isVendeaseAdminLoginFailed(): boolean {
+  return sessionGet(VENDEASE_ADMIN_LOGIN_FAILED_KEY) === '1'
+}
+
+/** Admin chose to keep using vend Basic pages without a vendease Bearer. */
+export function setVendeaseAdminVendOnly() {
+  sessionStorage.setItem(VENDEASE_ADMIN_VEND_ONLY_KEY, '1')
+}
+
+export function isVendeaseAdminVendOnly(): boolean {
+  return sessionGet(VENDEASE_ADMIN_VEND_ONLY_KEY) === '1'
+}
+
+/** Clear failure and vend-only flags after a vendease admin token is stored. */
+export function clearVendeaseAdminLoginFailure() {
+  if (!import.meta.client) return
+  sessionStorage.removeItem(VENDEASE_ADMIN_LOGIN_FAILED_KEY)
+  sessionStorage.removeItem(VENDEASE_ADMIN_VEND_ONLY_KEY)
+}
+
 /** Pull access token from vendease login payloads (token / accessToken / access_token). */
 export function extractVendeaseAccessToken(result: Record<string, unknown> | null | undefined): string | null {
   if (!result || typeof result !== 'object') return null

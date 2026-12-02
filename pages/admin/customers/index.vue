@@ -20,7 +20,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <div class="inline-flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/90 px-3 py-1.5 shadow-sm">
             <span class="text-[11px] font-medium uppercase tracking-wide text-gray-500">Total</span>
-            <span class="text-base font-bold tabular-nums text-blue-600">{{ total }}</span>
+            <span class="text-base font-bold tabular-nums text-blue-600">{{ hasVendeaseToken ? total : '—' }}</span>
           </div>
           <div
             v-if="total > 0"
@@ -34,7 +34,7 @@
           <Button
             size="sm"
             class="rounded-lg gap-1.5 bg-blue-600 hover:bg-blue-700"
-            :disabled="!canWrite"
+            :disabled="!canWrite || !hasVendeaseToken"
             :title="canWrite ? 'Register customer' : 'Requires customers:write'"
             @click="openCreate"
           >
@@ -96,16 +96,14 @@
         </Select>
       </div>
 
-      <p v-if="listError" class="mt-2 text-sm text-red-600">{{ listError }}</p>
-      <p v-if="!hasVendeaseToken" class="mt-2 text-sm text-amber-700">
-        No vendease access token. Sign out and sign in again as admin so customer APIs can authenticate.
-      </p>
+      <p v-if="listError && hasVendeaseToken" class="mt-2 text-sm text-red-600">{{ listError }}</p>
+      <AdminVendeaseAdminSessionBanner />
     </div>
 
-    <MySkeletenCardList v-if="isLoading" class="flex-1 min-h-0 overflow-hidden" :columns="4" />
+    <MySkeletenCardList v-if="isLoading && hasVendeaseToken" class="flex-1 min-h-0 overflow-hidden" :columns="4" />
 
     <div
-      v-else
+      v-else-if="hasVendeaseToken"
       class="customers-table-card flex-1 min-h-0 flex flex-col bg-white/80 backdrop-blur-sm border border-gray-200/80 shadow-lg rounded-xl overflow-hidden"
     >
       <div v-if="customers.length > 0" class="flex-1 min-h-0 overflow-auto custom-scrollbar">
@@ -175,7 +173,7 @@
                     size="sm"
                     class="rounded-lg h-8 w-8 p-0 text-gray-500 hover:text-gray-800"
                     title="Edit"
-                    :disabled="!canWrite"
+                    :disabled="!canWrite || !hasVendeaseToken"
                     @click="openEdit(row.id)"
                   >
                     <Icon name="lucide:pencil" class="w-4 h-4" />
@@ -244,6 +242,7 @@
 <script setup>
 import { debounce } from 'lodash'
 import CustomerMainInfoModal from '~/components/admin/customers/CustomerMainInfoModal.vue'
+import AdminVendeaseAdminSessionBanner from '~/components/admin/VendeaseAdminSessionBanner.vue'
 import {
   listAdminCustomers,
   vendeaseErrorMessage,
@@ -320,7 +319,6 @@ async function fetchCustomers() {
   }
 
   if (!getVendeaseAccessToken()) {
-    listError.value = 'Missing vendease access token'
     customers.value = []
     total.value = 0
     isLoading.value = false
