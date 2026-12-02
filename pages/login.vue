@@ -204,8 +204,23 @@ export default{
                 }
 
                 if (role === 'admin' || role === 'administration') {
-                    clearVendeaseAccessToken()
                     clearActAsCustomerPublicId()
+                    // Admin customer CRUD needs a vendease Bearer (customers:write).
+                    try {
+                        const { accessToken } = await authService.loginVendeaseAdmin(
+                            this.username,
+                            this.password
+                        )
+                        setVendeaseAccessToken(accessToken)
+                    } catch (vendeaseError) {
+                        clearVendeaseAccessToken()
+                        console.error('Vendease admin login failed', vendeaseError)
+                        this.$toast({
+                            title: 'Vendease admin sign-in failed',
+                            description: 'Vend admin access works, but customer admin APIs need a vendease token.',
+                            variant: 'destructive',
+                        })
+                    }
                     localStorage.setItem('customer','admin');
                     return navigateTo('/');
                 }

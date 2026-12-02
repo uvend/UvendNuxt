@@ -14,9 +14,11 @@
                     <Input type="text" v-model="search" class="focus-visible:ring-0 border-0" placeholder="Search"/>
                 </div>
                 <div class="">
+                    <p v-if="listError" class="mb-3 text-sm text-red-600">{{ listError }}</p>
                     <MySkeletenCardList v-if="isLoading" :columns="1"/>
                     <div v-else class="customer-container hide-scrollbar">
                         <MyCustomerCard class="my-2 cursor-pointer" v-for="customer in customers" :customer="customer" @click="openCustomer(customer)"/>
+                        <p v-if="!customers.length" class="text-sm text-gray-500 mt-4">No customers found</p>
                     </div>
                 </div>
             </div>
@@ -25,9 +27,10 @@
 </template>
 <script>
 import { debounce } from 'lodash'
-import { customerService } from '~/services/customer'
+import { listAdminCustomers, vendeaseErrorMessage } from '~/services/customer'
 import {
     isAdminSession,
+    getVendeaseAccessToken,
     resolveCustomerPublicId,
     setActAsCustomerPublicId,
     clearActAsCustomerPublicId,
@@ -37,7 +40,8 @@ export default {
         return {
             customers: [],
             isLoading: true,
-            search: ''
+            search: '',
+            listError: '',
         }
     },
     mounted() {
@@ -62,15 +66,25 @@ export default {
             return navigateTo(`/my/${routeId}/dashboard`)
         },
         async getCustomers() {
+            this.isLoading = true
+            this.listError = ''
             try {
-                const result = await customerService.listCustomers({
+                if (!getVendeaseAccessToken()) {
+                    this.customers = []
+                    this.listError = 'Missing vendease access token. Sign in again.'
+                    return
+                }
+                const trimmed = String(this.search || '').trim()
+                const result = await listAdminCustomers({
                     page: 1,
                     limit: 100,
-                    search: this.search
+                    ...(trimmed ? { q: trimmed } : {}),
                 })
                 this.customers = result.items
             } catch (error) {
                 console.error('Error fetching customers:', error)
+                this.customers = []
+                this.listError = vendeaseErrorMessage(error)
             } finally {
                 this.isLoading = false
             }
