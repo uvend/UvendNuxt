@@ -82,18 +82,47 @@ export function unwrapActivityPage(result: any) {
   return { items, page, limit, total, hasMore }
 }
 
+function emptyUtilityBucket() {
+  return { vendamount: 0, units: 0, tenderedamount: 0, totalunitsissued: 0 }
+}
+
+/** One utility bucket from either the legacy object or a vendease summary row. */
+function amountAndUnits(hit: Record<string, any>) {
+  const vendamount = Number(
+    hit.vendamount ?? hit.vendAmount ?? hit.tenderedamount ?? hit.tenderedAmount ?? hit.amount ?? 0,
+  ) || 0
+  const units = Number(
+    hit.units ?? hit.totalunitsissued ?? hit.totalUnitsIssued ?? hit.totalUnits ?? 0,
+  ) || 0
+  return {
+    vendamount,
+    units,
+    tenderedamount: vendamount,
+    totalunitsissued: units,
+  }
+}
+
 function utilBucket(source: Record<string, any> | undefined, ...keys: string[]) {
-  if (!source || typeof source !== 'object') return { vendamount: 0, units: 0 }
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return emptyUtilityBucket()
   for (const key of keys) {
     const hit = source[key]
-    if (hit && typeof hit === 'object') {
-      return {
-        vendamount: hit.vendamount ?? hit.vendAmount ?? hit.amount ?? 0,
-        units: hit.units ?? hit.totalUnits ?? hit.totalUnitsIssued ?? 0,
-      }
-    }
+    if (hit && typeof hit === 'object') return amountAndUnits(hit)
   }
-  return { vendamount: 0, units: 0 }
+  return emptyUtilityBucket()
+}
+
+/**
+ * Vendease `utilities` is an array of `{ utilitytype, tenderedamount, totalunitsissued }`.
+ * 0 Electricity, 1 Water, 2 Gas. -1 is the all-utilities row and is not a card.
+ */
+function utilBucketFromList(rows: Record<string, any>[], typeCode: number, ...names: string[]) {
+  const wanted = new Set(names.map((name) => name.toLowerCase()))
+  const hit = rows.find((row) => {
+    const type = row?.utilitytype ?? row?.utilityType ?? row?.name
+    if (type === typeCode || String(type) === String(typeCode)) return true
+    return wanted.has(String(type ?? '').toLowerCase())
+  })
+  return hit ? amountAndUnits(hit) : emptyUtilityBucket()
 }
 
 /** Normalize summary so dashboard KPIs can keep reading utilities.*.vendamount / units. */
@@ -105,14 +134,21 @@ export function unwrapActivitySummary(result: any) {
   else if (result.data && typeof result.data === 'object' && !Array.isArray(result.data)) raw = result.data
 
   const utilitiesSrc = raw.utilities ?? raw.Utilities ?? {}
+  const utilities = Array.isArray(utilitiesSrc)
+    ? {
+        water: utilBucketFromList(utilitiesSrc, 1, 'water'),
+        electricity: utilBucketFromList(utilitiesSrc, 0, 'electricity'),
+        gas: utilBucketFromList(utilitiesSrc, 2, 'gas'),
+      }
+    : {
+        water: utilBucket(utilitiesSrc, 'water', 'Water', 'WATER'),
+        electricity: utilBucket(utilitiesSrc, 'electricity', 'Electricity', 'ELECTRICITY'),
+        gas: utilBucket(utilitiesSrc, 'gas', 'Gas', 'GAS'),
+      }
   return {
     ...raw,
     vendRefund: raw.vendRefund ?? raw.vendrefund ?? raw.refund ?? 0,
-    utilities: {
-      water: utilBucket(utilitiesSrc, 'water', 'Water', 'WATER'),
-      electricity: utilBucket(utilitiesSrc, 'electricity', 'Electricity', 'ELECTRICITY'),
-      gas: utilBucket(utilitiesSrc, 'gas', 'Gas', 'GAS'),
-    },
+    utilities,
   }
 }
 
