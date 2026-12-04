@@ -11,7 +11,7 @@
               Customers
             </h1>
             <p class="text-xs text-gray-500 mt-0.5 truncate">
-              <template v-if="searchQuery.trim()">Filtered results</template>
+              <template v-if="hasActiveFilter">Filtered results</template>
               <template v-else>Overview of customers</template>
             </p>
           </div>
@@ -20,7 +20,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <div class="inline-flex items-center gap-2 rounded-lg border border-gray-200/80 bg-white/90 px-3 py-1.5 shadow-sm">
             <span class="text-[11px] font-medium uppercase tracking-wide text-gray-500">Total</span>
-            <span class="text-base font-bold tabular-nums text-blue-600">{{ total }}</span>
+            <span class="text-base font-bold tabular-nums text-blue-600">{{ hasVendeaseToken ? total : '—' }}</span>
           </div>
           <div
             v-if="total > 0"
@@ -34,7 +34,7 @@
           <Button
             size="sm"
             class="rounded-lg gap-1.5 bg-blue-600 hover:bg-blue-700"
-            :disabled="!canWrite"
+            :disabled="!canWrite || !hasVendeaseToken"
             :title="canWrite ? 'Register customer' : 'Requires customers:write'"
             @click="openCreate"
           >
@@ -54,12 +54,28 @@
             @input="debouncedSearch"
           />
         </div>
+        <Select v-model="groupFilter" @update:model-value="onGroupChange">
+          <SelectTrigger class="w-[220px] h-9 rounded-lg bg-white/80 text-sm">
+            <SelectValue placeholder="All groups" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All groups</SelectItem>
+            <SelectItem value="none">No group</SelectItem>
+            <SelectItem
+              v-for="group in groups"
+              :key="group.id"
+              :value="group.id"
+            >
+              {{ group.description || group.id }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <Button
-          v-if="searchQuery.trim()"
+          v-if="hasActiveFilter"
           variant="outline"
           size="sm"
           class="rounded-lg"
-          @click="clearSearch"
+          @click="clearFilters"
         >
           Clear
         </Button>
@@ -96,16 +112,14 @@
         </Select>
       </div>
 
-      <p v-if="listError" class="mt-2 text-sm text-red-600">{{ listError }}</p>
-      <p v-if="!hasVendeaseToken" class="mt-2 text-sm text-amber-700">
-        No vendease access token. Sign out and sign in again as admin so customer APIs can authenticate.
-      </p>
+      <p v-if="listError && hasVendeaseToken" class="mt-2 text-sm text-red-600">{{ listError }}</p>
+      <AdminVendeaseAdminSessionBanner />
     </div>
 
-    <MySkeletenCardList v-if="isLoading" class="flex-1 min-h-0 overflow-hidden" :columns="4" />
+    <MySkeletenCardList v-if="isLoading && hasVendeaseToken" class="flex-1 min-h-0 overflow-hidden" :columns="4" />
 
     <div
-      v-else
+      v-else-if="hasVendeaseToken"
       class="customers-table-card flex-1 min-h-0 flex flex-col bg-white/80 backdrop-blur-sm border border-gray-200/80 shadow-lg rounded-xl overflow-hidden"
     >
       <div v-if="customers.length > 0" class="flex-1 min-h-0 overflow-auto custom-scrollbar">
@@ -175,7 +189,7 @@
                     size="sm"
                     class="rounded-lg h-8 w-8 p-0 text-gray-500 hover:text-gray-800"
                     title="Edit"
-                    :disabled="!canWrite"
+                    :disabled="!canWrite || !hasVendeaseToken"
                     @click="openEdit(row.id)"
                   >
                     <Icon name="lucide:pencil" class="w-4 h-4" />
@@ -193,7 +207,7 @@
             <Icon name="lucide:users" class="w-8 h-8 text-gray-400" />
           </div>
           <p class="text-gray-600 font-medium">
-            {{ searchQuery.trim() ? 'No customers match your search' : 'No customers found' }}
+            {{ hasActiveFilter ? 'No customers match your filters' : 'No customers found' }}
           </p>
         </div>
       </div>
@@ -244,11 +258,13 @@
 <script setup>
 import { debounce } from 'lodash'
 import CustomerMainInfoModal from '~/components/admin/customers/CustomerMainInfoModal.vue'
+import AdminVendeaseAdminSessionBanner from '~/components/admin/VendeaseAdminSessionBanner.vue'
 import {
+  fetchAllAdminCustomerGroups,
   listAdminCustomers,
   vendeaseErrorMessage,
-  vendeaseErrorStatus,
 } from '~/services/customer'
+import { hasCustomersWriteAccess } from '~/services/auth/v1'
 import {
   getVendeaseAccessToken,
   isAdminSession,
@@ -259,6 +275,8 @@ definePageMeta({
 })
 
 const searchQuery = ref('')
+const groupFilter = ref('__all__')
+const groups = ref([])
 const customers = ref([])
 const total = ref(0)
 const totalPages = ref(1)
@@ -268,12 +286,15 @@ const pageSize = ref(10)
 const pageSizeSelect = [10, 25, 50, 100]
 const isLoading = ref(true)
 const listError = ref('')
-const canWrite = ref(true)
+const canWrite = ref(false)
 const modalOpen = ref(false)
 const editingId = ref(null)
 const modalMode = ref('create')
 
 const hasVendeaseToken = computed(() => Boolean(getVendeaseAccessToken()))
+const hasActiveFilter = computed(
+  () => Boolean(searchQuery.value.trim()) || groupFilter.value !== '__all__',
+)
 
 const toggleableColumns = [
   { key: 'description', label: 'Description' },
@@ -320,7 +341,6 @@ async function fetchCustomers() {
   }
 
   if (!getVendeaseAccessToken()) {
-    listError.value = 'Missing vendease access token'
     customers.value = []
     total.value = 0
     isLoading.value = false
@@ -335,6 +355,7 @@ async function fetchCustomers() {
       page: currentPage.value,
       limit: Number(pageSize.value) || 10,
       ...(trimmed ? { q: trimmed } : {}),
+      ...(groupFilter.value !== '__all__' ? { parentId: groupFilter.value } : {}),
     })
     customers.value = response.items
     total.value = response.total
@@ -347,9 +368,6 @@ async function fetchCustomers() {
     total.value = 0
     totalPages.value = 1
     listError.value = vendeaseErrorMessage(error)
-    if (vendeaseErrorStatus(error) === 403) {
-      canWrite.value = false
-    }
   } finally {
     isLoading.value = false
   }
@@ -360,10 +378,27 @@ const debouncedSearch = debounce(() => {
   fetchCustomers()
 }, 300)
 
-function clearSearch() {
+function clearFilters() {
   searchQuery.value = ''
+  groupFilter.value = '__all__'
   currentPage.value = 1
   fetchCustomers()
+}
+
+function onGroupChange(value) {
+  groupFilter.value = value == null || value === '' ? '__all__' : String(value)
+  currentPage.value = 1
+  fetchCustomers()
+}
+
+async function loadGroups() {
+  if (!getVendeaseAccessToken()) return
+  try {
+    groups.value = await fetchAllAdminCustomerGroups()
+  } catch (error) {
+    console.error('loadGroups', error)
+    groups.value = []
+  }
 }
 
 function changePage(page) {
@@ -406,7 +441,22 @@ function onForbidden() {
   canWrite.value = false
 }
 
+async function resolveWriteAccess() {
+  if (!getVendeaseAccessToken()) {
+    canWrite.value = false
+    return
+  }
+  try {
+    canWrite.value = await hasCustomersWriteAccess()
+  } catch (error) {
+    console.error('resolveWriteAccess', error)
+    canWrite.value = false
+  }
+}
+
 onMounted(() => {
+  resolveWriteAccess()
+  loadGroups()
   fetchCustomers()
 })
 </script>

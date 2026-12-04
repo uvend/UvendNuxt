@@ -7,6 +7,8 @@ export type AdminCustomerListQuery = {
   q?: string
   qField?: string
   sort?: string
+  /** Public customer-group id, or `none` for customers with no parent. */
+  parentId?: string
 }
 
 export type AdminCustomerListItem = {
@@ -15,8 +17,8 @@ export type AdminCustomerListItem = {
   description: string | null
   firstname: string | null
   surname: string | null
-  /** Not on slim list SELECT today — shown as "—" until API adds it. */
-  emailaddress?: string | null
+  /** Present on GET /customers items. Null when the customer has no email. */
+  emailaddress: string | null
 }
 
 export type AdminCustomerDetail = AdminCustomerListItem & {
@@ -64,6 +66,8 @@ export type AdminCustomerMainInfoInput = {
   latitude?: number | null
   longitude?: number | null
   notes?: string | null
+  bankingprofiles?: Record<string, unknown>[] | null
+  customparameters?: string | null
 }
 
 export type AdminCustomerGroupListItem = {
@@ -112,6 +116,7 @@ export async function listAdminCustomers(params: AdminCustomerListQuery = {}) {
       ...(params.q ? { q: params.q } : {}),
       ...(params.qField ? { qField: params.qField } : {}),
       ...(params.sort ? { sort: params.sort } : {}),
+      ...(params.parentId ? { parentId: params.parentId } : {}),
     },
   })
   return unwrapList<AdminCustomerListItem>(result)
@@ -156,6 +161,40 @@ export async function listAdminCustomerGroups(params: { page?: number; limit?: n
     },
   })
   return unwrapList<AdminCustomerGroupListItem>(result)
+}
+
+export type AdminBankListItem = {
+  id: string
+  description: string | null
+  bankbranchcode: string | null
+}
+
+/** GET /banking/banks — catalog for the payment-profile bank select. */
+export async function listAdminBanks(params: { page?: number; limit?: number } = {}) {
+  const result = await vendeaseFetch(`${vendeaseBase()}/banking/banks`, {
+    method: 'GET',
+    query: {
+      page: params.page ?? 1,
+      limit: params.limit ?? 100,
+    },
+  })
+  return unwrapList<AdminBankListItem>(result)
+}
+
+/** Fetch the bank catalog (capped pages). */
+export async function fetchAllAdminBanks(maxPages = 20) {
+  const limit = 100
+  let page = 1
+  let total = Infinity
+  const all: AdminBankListItem[] = []
+  while ((page - 1) * limit < total && page <= maxPages) {
+    const batch = await listAdminBanks({ page, limit })
+    all.push(...batch.items)
+    total = batch.total
+    if (!batch.items.length) break
+    page += 1
+  }
+  return all
 }
 
 /** Fetch all customer groups (capped pages) for the group select. */

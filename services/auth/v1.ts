@@ -73,3 +73,174 @@ export async function getVendeaseMe() {
     method: 'GET',
   })
 }
+
+const CUSTOMERS_WRITE = 'customers:write'
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  return null
+}
+
+function codeOn(record: Record<string, unknown>): string {
+  const direct = record.code ?? record.roleCode ?? record.permissionCode ?? record.permission
+  if (typeof direct === 'string' && direct.trim()) return direct.trim()
+  const nested = asRecord(record.role)
+  const nestedCode = nested?.code
+  return typeof nestedCode === 'string' ? nestedCode.trim() : ''
+}
+
+function stringCodes(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null
+  const codes = value
+    .map((item) => {
+      if (typeof item === 'string') return item.trim()
+      const record = asRecord(item)
+      return record ? codeOn(record) : ''
+    })
+    .filter(Boolean)
+  return codes
+}
+
+/** Permission codes already embedded on GET /admin-users/{id}/roles items. */
+function permissionCodesOnAssignments(payload: unknown): string[] {
+  const body = sessionBody(payload)
+  const items = body?.items
+  if (!Array.isArray(items)) return []
+  const codes: string[] = []
+  for (const item of items) {
+    const role = asRecord(asRecord(item)?.role)
+    const nested = stringCodes(role?.permissionCodes) ?? stringCodes(role?.permissions)
+    if (nested) codes.push(...nested)
+  }
+  return codes
+}
+
+function sessionBody(payload: unknown): Record<string, unknown> | null {
+  const root = asRecord(payload)
+  if (!root) return null
+  return asRecord(root.data) ?? root
+}
+
+function permissionCodesFrom(payload: unknown): string[] | null {
+  const root = asRecord(payload)
+  const body = sessionBody(payload)
+  if (!body) return null
+  const user = asRecord(body.user) ?? asRecord(body.userInfo) ?? asRecord(root?.user)
+  return (
+    stringCodes(body.permissionCodes) ??
+    stringCodes(body.permissions) ??
+    stringCodes(user?.permissionCodes) ??
+    stringCodes(user?.permissions) ??
+    null
+  )
+}
+
+function roleCodesFrom(payload: unknown): string[] | null {
+  const root = asRecord(payload)
+  const body = sessionBody(payload)
+  if (!body) return null
+  const user = asRecord(body.user) ?? asRecord(body.userInfo) ?? asRecord(root?.user)
+  const lists = [body.roles, body.roleCodes, body.items, user?.roles, user?.roleCodes, root?.roles, root?.items]
+  for (const list of lists) {
+    const codes = stringCodes(list)
+    if (codes && codes.length) return codes
+  }
+  return null
+}
+
+function adminUserIds(payload: unknown): string[] {
+  const root = asRecord(payload)
+  const body = sessionBody(payload)
+  if (!body) return []
+  const user = asRecord(body.user) ?? asRecord(body.userInfo) ?? asRecord(body.adminUser) ?? asRecord(root?.user)
+  const candidates = [user?.publicId, user?.id, body.publicId, body.id, body.sub, user?.userId]
+  const ids: string[] = []
+  for (const value of candidates) {
+    if (value == null || value === '') continue
+    const id = String(value).trim()
+    if (id && !ids.includes(id)) ids.push(id)
+  }
+  return ids
+}
+
+function httpStatus(error: unknown): number | null {
+  const status = (error as any)?.statusCode ?? (error as any)?.status ?? (error as any)?.response?.status
+  return typeof status === 'number' ? status : null
+}
+
+/**
+ * Whether the current admin Bearer may POST/PATCH `/customers`.
+ *
+ * Probe: permission codes on `GET /identity/auth/me` when the session includes them.
+ * Otherwise role codes on that payload, or `GET /identity/admin-users/{id}/roles`
+ * (MYV-65) plus `GET /identity/roles/{roleCode}` permission codes (MYV-68).
+ * Seeded `admin_super` includes `customers:write`. Seeded `admin_readonly` does not.
+ *
+ * Fallback: if the session has no codes and those role routes 403/404, writes stay
+ * off so a readonly admin never fires a write. A later 403 on save still disables
+ * Add/Edit when a probe was too generous.
+ */
+export async function hasCustomersWriteAccess(): Promise<boolean> {
+  const base = getVendeaseUrl()
+  if (!base) return false
+
+  const me = await getVendeaseMe()
+  const direct = permissionCodesFrom(me)
+  if (direct) return direct.includes(CUSTOMERS_WRITE)
+
+  let roles = roleCodesFrom(me)
+  let assignedPermissions: string[] = []
+  if (!roles) {
+    const assigned = await loadAssignedRoles(base, adminUserIds(me))
+    roles = assigned.roles
+    assignedPermissions = assigned.permissions
+  }
+  if (roles.includes('admin_super')) return true
+  if (assignedPermissions.includes(CUSTOMERS_WRITE)) return true
+
+  for (const code of roles) {
+    if (code === 'admin_readonly') continue
+    const permissions = await loadRolePermissionCodes(base, code)
+    if (permissions?.includes(CUSTOMERS_WRITE)) return true
+  }
+  return false
+}
+
+async function loadAssignedRoles(
+  base: string,
+  userIds: string[],
+): Promise<{ roles: string[]; permissions: string[] }> {
+  for (const userId of userIds) {
+    try {
+      const assigned = await vendeaseFetch(
+        `${base}/identity/admin-users/${encodeURIComponent(userId)}/roles`,
+        { method: 'GET' },
+      )
+      const roles = roleCodesFrom(assigned) ?? []
+      const permissions = permissionCodesOnAssignments(assigned)
+      if (roles.length || permissions.length) return { roles, permissions }
+    } catch (error) {
+      const status = httpStatus(error)
+      if (status === 404) continue
+      if (status === 403) return { roles: [], permissions: [] }
+      throw error
+    }
+  }
+  return { roles: [], permissions: [] }
+}
+
+async function loadRolePermissionCodes(base: string, roleCode: string): Promise<string[] | null> {
+  try {
+    const role = await vendeaseFetch(
+      `${base}/identity/roles/${encodeURIComponent(roleCode)}`,
+      { method: 'GET' },
+    )
+    return permissionCodesFrom(role)
+  } catch (error) {
+    const status = httpStatus(error)
+    if (status === 403 || status === 404) return null
+    throw error
+  }
+}
