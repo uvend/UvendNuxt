@@ -134,6 +134,8 @@ import {
     clearVendeaseAccessToken,
     clearActAsCustomerPublicId,
     clearLastActAsCustomerPublicId,
+    clearVendeaseAdminLoginFailure,
+    markVendeaseAdminLoginFailed,
 } from '~/services/auth/session'
 
 definePageMeta({
@@ -212,12 +214,14 @@ export default{
                             this.password
                         )
                         setVendeaseAccessToken(accessToken)
+                        clearVendeaseAdminLoginFailure()
                     } catch (vendeaseError) {
                         clearVendeaseAccessToken()
+                        markVendeaseAdminLoginFailed()
                         console.error('Vendease admin login failed', vendeaseError)
                         this.$toast({
                             title: 'Vendease admin sign-in failed',
-                            description: 'Vend admin access works, but customer admin APIs need a vendease token.',
+                            description: 'Vend admin access works. Retry sign-in on the next screen to get a vendease token for customer admin APIs.',
                             variant: 'destructive',
                         })
                     }

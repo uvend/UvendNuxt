@@ -14,9 +14,10 @@
                     <Input type="text" v-model="search" class="focus-visible:ring-0 border-0" placeholder="Search"/>
                 </div>
                 <div class="">
+                    <AdminVendeaseAdminSessionBanner />
                     <p v-if="listError" class="mb-3 text-sm text-red-600">{{ listError }}</p>
-                    <MySkeletenCardList v-if="isLoading" :columns="1"/>
-                    <div v-else class="customer-container hide-scrollbar">
+                    <MySkeletenCardList v-if="isLoading && hasVendeaseToken" :columns="1"/>
+                    <div v-else-if="hasVendeaseToken" class="customer-container hide-scrollbar">
                         <MyCustomerCard class="my-2 cursor-pointer" v-for="customer in customers" :customer="customer" @click="openCustomer(customer)"/>
                         <p v-if="!customers.length" class="text-sm text-gray-500 mt-4">No customers found</p>
                     </div>
@@ -71,7 +72,6 @@ export default {
             try {
                 if (!getVendeaseAccessToken()) {
                     this.customers = []
-                    this.listError = 'Missing vendease access token. Sign in again.'
                     return
                 }
                 const trimmed = String(this.search || '').trim()
@@ -91,7 +91,9 @@ export default {
         }
     },
     computed: {
-        // bgColor computed property removed since we're using the image
+        hasVendeaseToken() {
+            return Boolean(getVendeaseAccessToken())
+        },
     },
     watch: {
         search: {
