@@ -140,7 +140,20 @@
                 </Card>
             </div>
 
-          
+            <div class="mb-4 flex flex-col sm:flex-row gap-4 flex-shrink-0 items-stretch">
+                <MeterActivityOverview
+                    class="flex-1 min-w-0"
+                    :active-count="meterActiveCount"
+                    :inactive-count="meterInactiveCount"
+                    :loading="meterActivityLoading"
+                />
+                <TotalVendsKpi
+                    class="flex-1 min-w-0"
+                    :count="totalVendCount"
+                    :total-amount="totalVendAmount"
+                    :loading="transactionsLoading"
+                />
+            </div>
 
             <!-- Charts Section -->
             <div class="flex-1 flex flex-col lg:flex-row gap-6 lg:gap-8 min-h-0">
