@@ -29,6 +29,20 @@ export {
   mapMeterInventoryItem,
   mapUtilityTypeLabel,
   fetchMyMeterInventory,
+  listAdminCustomers,
+  getAdminCustomer,
+  createAdminCustomer,
+  updateAdminCustomer,
+  listAdminCustomerGroups,
+  fetchAllAdminCustomerGroups,
+  vendeaseErrorStatus,
+  vendeaseErrorMessage,
+  ACCOUNT_STATUS_OPTIONS,
+  CUSTOMER_TYPE_OPTIONS,
+  TITLE_OPTIONS,
+  labelForAccountStatus,
+  labelForCustomerType,
+  labelForTitle,
 } from './customer'
 export { getTenantByMeter, updateTenantByMeter } from './installations'
 export { mpesaService } from './mpesa'

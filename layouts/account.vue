@@ -13,6 +13,16 @@
                     <Icon name="lucide:users" class="mr-2 h-5 w-5" />
                     <p class="">Customer Selection</p>
                 </div>
+                <div class="menu-item flex items-center px-3 py-2 rounded-md text-white font-medium">
+                    <Icon name="lucide:users-round" class="mr-2 h-5 w-5" />
+                    <p class="">Customers</p>
+                </div>
+                <nav class="sub-group">
+                    <NuxtLink to="/admin/customers" class="menu-item flex items-center px-3 py-2 rounded-md text-white hover:bg-blue-600 font-medium">
+                        <Icon name="lucide:list" class="mr-2 h-5 w-5" />
+                        <p class="">Customers</p>
+                    </NuxtLink>
+                </nav>
                 <div class="menu-item">
                     <Icon name="lucide:shield" class="mr-2 h-5 w-5" />
                     <p class="">Accounts</p>
