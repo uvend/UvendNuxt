@@ -15,8 +15,8 @@ export type AdminCustomerListItem = {
   description: string | null
   firstname: string | null
   surname: string | null
-  /** Not on slim list SELECT today — shown as "—" until API adds it. */
-  emailaddress?: string | null
+  /** Present on GET /customers items. Null when the customer has no email. */
+  emailaddress: string | null
 }
 
 export type AdminCustomerDetail = AdminCustomerListItem & {
