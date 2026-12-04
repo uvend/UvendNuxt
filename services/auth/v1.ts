@@ -83,17 +83,37 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return null
 }
 
+function codeOn(record: Record<string, unknown>): string {
+  const direct = record.code ?? record.roleCode ?? record.permissionCode ?? record.permission
+  if (typeof direct === 'string' && direct.trim()) return direct.trim()
+  const nested = asRecord(record.role)
+  const nestedCode = nested?.code
+  return typeof nestedCode === 'string' ? nestedCode.trim() : ''
+}
+
 function stringCodes(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null
   const codes = value
     .map((item) => {
       if (typeof item === 'string') return item.trim()
       const record = asRecord(item)
-      if (!record) return ''
-      const code = record.code ?? record.permissionCode ?? record.permission ?? record.name
-      return typeof code === 'string' ? code.trim() : ''
+      return record ? codeOn(record) : ''
     })
     .filter(Boolean)
+  return codes
+}
+
+/** Permission codes already embedded on GET /admin-users/{id}/roles items. */
+function permissionCodesOnAssignments(payload: unknown): string[] {
+  const body = sessionBody(payload)
+  const items = body?.items
+  if (!Array.isArray(items)) return []
+  const codes: string[] = []
+  for (const item of items) {
+    const role = asRecord(asRecord(item)?.role)
+    const nested = stringCodes(role?.permissionCodes) ?? stringCodes(role?.permissions)
+    if (nested) codes.push(...nested)
+  }
   return codes
 }
 
@@ -171,11 +191,14 @@ export async function hasCustomersWriteAccess(): Promise<boolean> {
   if (direct) return direct.includes(CUSTOMERS_WRITE)
 
   let roles = roleCodesFrom(me)
+  let assignedPermissions: string[] = []
   if (!roles) {
-    roles = await loadAssignedRoleCodes(base, adminUserIds(me))
+    const assigned = await loadAssignedRoles(base, adminUserIds(me))
+    roles = assigned.roles
+    assignedPermissions = assigned.permissions
   }
-  if (!roles.length) return false
   if (roles.includes('admin_super')) return true
+  if (assignedPermissions.includes(CUSTOMERS_WRITE)) return true
 
   for (const code of roles) {
     if (code === 'admin_readonly') continue
@@ -185,23 +208,27 @@ export async function hasCustomersWriteAccess(): Promise<boolean> {
   return false
 }
 
-async function loadAssignedRoleCodes(base: string, userIds: string[]): Promise<string[]> {
+async function loadAssignedRoles(
+  base: string,
+  userIds: string[],
+): Promise<{ roles: string[]; permissions: string[] }> {
   for (const userId of userIds) {
     try {
       const assigned = await vendeaseFetch(
         `${base}/identity/admin-users/${encodeURIComponent(userId)}/roles`,
         { method: 'GET' },
       )
-      const codes = roleCodesFrom(assigned)
-      if (codes) return codes
+      const roles = roleCodesFrom(assigned) ?? []
+      const permissions = permissionCodesOnAssignments(assigned)
+      if (roles.length || permissions.length) return { roles, permissions }
     } catch (error) {
       const status = httpStatus(error)
       if (status === 404) continue
-      if (status === 403) return []
+      if (status === 403) return { roles: [], permissions: [] }
       throw error
     }
   }
-  return []
+  return { roles: [], permissions: [] }
 }
 
 async function loadRolePermissionCodes(base: string, roleCode: string): Promise<string[] | null> {

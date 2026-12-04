@@ -11,7 +11,7 @@
               Customers
             </h1>
             <p class="text-xs text-gray-500 mt-0.5 truncate">
-              <template v-if="searchQuery.trim()">Filtered results</template>
+              <template v-if="hasActiveFilter">Filtered results</template>
               <template v-else>Overview of customers</template>
             </p>
           </div>
@@ -54,12 +54,28 @@
             @input="debouncedSearch"
           />
         </div>
+        <Select v-model="groupFilter" @update:model-value="onGroupChange">
+          <SelectTrigger class="w-[220px] h-9 rounded-lg bg-white/80 text-sm">
+            <SelectValue placeholder="All groups" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All groups</SelectItem>
+            <SelectItem value="none">No group</SelectItem>
+            <SelectItem
+              v-for="group in groups"
+              :key="group.id"
+              :value="group.id"
+            >
+              {{ group.description || group.id }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <Button
-          v-if="searchQuery.trim()"
+          v-if="hasActiveFilter"
           variant="outline"
           size="sm"
           class="rounded-lg"
-          @click="clearSearch"
+          @click="clearFilters"
         >
           Clear
         </Button>
@@ -191,7 +207,7 @@
             <Icon name="lucide:users" class="w-8 h-8 text-gray-400" />
           </div>
           <p class="text-gray-600 font-medium">
-            {{ searchQuery.trim() ? 'No customers match your search' : 'No customers found' }}
+            {{ hasActiveFilter ? 'No customers match your filters' : 'No customers found' }}
           </p>
         </div>
       </div>
@@ -244,6 +260,7 @@ import { debounce } from 'lodash'
 import CustomerMainInfoModal from '~/components/admin/customers/CustomerMainInfoModal.vue'
 import AdminVendeaseAdminSessionBanner from '~/components/admin/VendeaseAdminSessionBanner.vue'
 import {
+  fetchAllAdminCustomerGroups,
   listAdminCustomers,
   vendeaseErrorMessage,
 } from '~/services/customer'
@@ -258,6 +275,8 @@ definePageMeta({
 })
 
 const searchQuery = ref('')
+const groupFilter = ref('__all__')
+const groups = ref([])
 const customers = ref([])
 const total = ref(0)
 const totalPages = ref(1)
@@ -273,6 +292,9 @@ const editingId = ref(null)
 const modalMode = ref('create')
 
 const hasVendeaseToken = computed(() => Boolean(getVendeaseAccessToken()))
+const hasActiveFilter = computed(
+  () => Boolean(searchQuery.value.trim()) || groupFilter.value !== '__all__',
+)
 
 const toggleableColumns = [
   { key: 'description', label: 'Description' },
@@ -333,6 +355,7 @@ async function fetchCustomers() {
       page: currentPage.value,
       limit: Number(pageSize.value) || 10,
       ...(trimmed ? { q: trimmed } : {}),
+      ...(groupFilter.value !== '__all__' ? { parentId: groupFilter.value } : {}),
     })
     customers.value = response.items
     total.value = response.total
@@ -355,10 +378,27 @@ const debouncedSearch = debounce(() => {
   fetchCustomers()
 }, 300)
 
-function clearSearch() {
+function clearFilters() {
   searchQuery.value = ''
+  groupFilter.value = '__all__'
   currentPage.value = 1
   fetchCustomers()
+}
+
+function onGroupChange(value) {
+  groupFilter.value = value == null || value === '' ? '__all__' : String(value)
+  currentPage.value = 1
+  fetchCustomers()
+}
+
+async function loadGroups() {
+  if (!getVendeaseAccessToken()) return
+  try {
+    groups.value = await fetchAllAdminCustomerGroups()
+  } catch (error) {
+    console.error('loadGroups', error)
+    groups.value = []
+  }
 }
 
 function changePage(page) {
@@ -416,6 +456,7 @@ async function resolveWriteAccess() {
 
 onMounted(() => {
   resolveWriteAccess()
+  loadGroups()
   fetchCustomers()
 })
 </script>

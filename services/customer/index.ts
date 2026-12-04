@@ -39,6 +39,7 @@ export {
   updateAdminCustomer,
   listAdminCustomerGroups,
   fetchAllAdminCustomerGroups,
+  fetchAllAdminBanks,
   vendeaseErrorStatus,
   vendeaseErrorMessage,
 } from './admin'
