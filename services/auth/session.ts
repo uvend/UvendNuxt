@@ -2,6 +2,8 @@
 
 export const VEND_BASIC_TOKEN_KEY = 'token'
 export const VENDEASE_ACCESS_TOKEN_KEY = 'vendeaseToken'
+export const VENDEASE_REFRESH_TOKEN_KEY = 'vendeaseRefreshToken'
+export const VENDEASE_ACCESS_EXPIRES_AT_KEY = 'vendeaseAccessExpiresAt'
 /** Admin-only: vendease public customer id for X-Act-As-Customer while in the portal. */
 export const ACT_AS_CUSTOMER_PUBLIC_ID_KEY = 'actAsCustomerPublicId'
 /** Remembered when leaving portal so "Back to Customer" can restore act-as. */
@@ -28,6 +30,52 @@ export function setVendeaseAccessToken(token: string) {
 
 export function clearVendeaseAccessToken() {
   localStorage.removeItem(VENDEASE_ACCESS_TOKEN_KEY)
+  localStorage.removeItem(VENDEASE_REFRESH_TOKEN_KEY)
+  localStorage.removeItem(VENDEASE_ACCESS_EXPIRES_AT_KEY)
+}
+
+export function getVendeaseRefreshToken(): string | null {
+  if (!import.meta.client) return null
+  return localStorage.getItem(VENDEASE_REFRESH_TOKEN_KEY)
+}
+
+export function setVendeaseRefreshToken(token: string) {
+  localStorage.setItem(VENDEASE_REFRESH_TOKEN_KEY, token)
+}
+
+/** Access-token expiry in epoch milliseconds, when login or refresh reported `expiresIn`. */
+export function getVendeaseAccessExpiresAt(): number | null {
+  if (!import.meta.client) return null
+  const raw = localStorage.getItem(VENDEASE_ACCESS_EXPIRES_AT_KEY)
+  const value = Number(raw)
+  return Number.isFinite(value) && value > 0 ? value : null
+}
+
+export function setVendeaseAccessExpiresAt(expiresAtMs: number) {
+  localStorage.setItem(VENDEASE_ACCESS_EXPIRES_AT_KEY, String(expiresAtMs))
+}
+
+export function extractVendeaseRefreshToken(result: Record<string, unknown> | null | undefined): string | null {
+  if (!result || typeof result !== 'object') return null
+  const candidates = [result.refreshToken, result.refresh_token]
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return null
+}
+
+/** Store the access token, rotating refresh token, and expiry from a login or refresh body. */
+export function storeVendeaseSession(result: Record<string, unknown> | null | undefined) {
+  const accessToken = extractVendeaseAccessToken(result)
+  if (!accessToken) return false
+  setVendeaseAccessToken(accessToken)
+  const refreshToken = extractVendeaseRefreshToken(result)
+  if (refreshToken) setVendeaseRefreshToken(refreshToken)
+  const expiresIn = result?.expiresIn
+  if (typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0) {
+    setVendeaseAccessExpiresAt(Date.now() + expiresIn * 1000)
+  }
+  return true
 }
 
 const VENDEASE_ADMIN_LOGIN_FAILED_KEY = 'vendeaseAdminLoginFailed'

@@ -130,7 +130,7 @@
 import { authService } from '~/services/auth'
 import {
     setVendBasicCredentials,
-    setVendeaseAccessToken,
+    storeVendeaseSession,
     clearVendeaseAccessToken,
     clearActAsCustomerPublicId,
     clearLastActAsCustomerPublicId,
@@ -171,11 +171,11 @@ export default{
                 if (role === 'customer') {
                     // 2) Vendease identity login → Bearer access token (separate key). Do not clear Basic on failure.
                     try {
-                        const { accessToken, result: vendeaseResult } = await authService.loginVendeaseCustomer(
+                        const { result: vendeaseResult } = await authService.loginVendeaseCustomer(
                             this.username,
                             this.password
                         )
-                        setVendeaseAccessToken(accessToken)
+                        storeVendeaseSession(vendeaseResult)
 
                         const customerId =
                             vendeaseResult?.userInfo?.userParent?.uniqueIdentification
@@ -209,11 +209,11 @@ export default{
                     clearActAsCustomerPublicId()
                     // Admin customer CRUD needs a vendease Bearer (customers:write).
                     try {
-                        const { accessToken } = await authService.loginVendeaseAdmin(
+                        const { result: vendeaseResult } = await authService.loginVendeaseAdmin(
                             this.username,
                             this.password
                         )
-                        setVendeaseAccessToken(accessToken)
+                        storeVendeaseSession(vendeaseResult)
                         clearVendeaseAdminLoginFailure()
                     } catch (vendeaseError) {
                         clearVendeaseAccessToken()

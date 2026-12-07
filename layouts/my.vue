@@ -202,6 +202,7 @@ import InactiveMetersPopupTrigger from '~/components/my/InactiveMetersPopupTrigg
 import {
     clearActAsCustomerPublicId,
     clearLastActAsCustomerPublicId,
+    clearVendeaseAccessToken,
     getActAsCustomerPublicId,
     setLastActAsCustomerPublicId,
 } from '~/services/auth/session'
@@ -259,6 +260,7 @@ export default{
             // Clear customer data and navigate to login
             localStorage.removeItem('customer');
             localStorage.removeItem('lastCustomerId');
+            clearVendeaseAccessToken()
             clearActAsCustomerPublicId()
             clearLastActAsCustomerPublicId()
             this.$router.push('/login');
