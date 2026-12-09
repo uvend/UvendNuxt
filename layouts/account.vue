@@ -22,6 +22,10 @@
                         <Icon name="lucide:list" class="mr-2 h-5 w-5" />
                         <p class="">Customers</p>
                     </NuxtLink>
+                    <NuxtLink to="/admin/complexes" class="menu-item flex items-center px-3 py-2 rounded-md text-white hover:bg-blue-600 font-medium">
+                        <Icon name="lucide:building-2" class="mr-2 h-5 w-5" />
+                        <p class="">Complexes</p>
+                    </NuxtLink>
                 </nav>
                 <div class="menu-item">
                     <Icon name="lucide:shield" class="mr-2 h-5 w-5" />

@@ -43,6 +43,19 @@ export {
   vendeaseErrorStatus,
   vendeaseErrorMessage,
 } from './admin'
+export {
+  listAdminCustomerComplexes,
+  getAdminComplex,
+  createAdminComplex,
+  updateAdminComplex,
+  listAdminComplexGroups,
+  fetchAllAdminComplexGroups,
+  emptyComplexVend,
+  normalizeSurchargeIds,
+  DEFAULT_COMPLEX_SURCHARGE_ID,
+  MAX_COMPLEX_SURCHARGES,
+  FREE_TOKEN_OPTIONS,
+} from './complex'
 export type {
   AdminCustomerListQuery,
   AdminCustomerListItem,
@@ -50,6 +63,15 @@ export type {
   AdminCustomerMainInfoInput,
   AdminCustomerGroupListItem,
 } from './admin'
+export type {
+  ComplexVend,
+  AdminComplexListItem,
+  AdminComplexDetail,
+  AdminComplexInput,
+  AdminComplexGroupListItem,
+  AdminComplexListQuery,
+  AdminComplexGroupListQuery,
+} from './complex'
 export {
   ACCOUNT_STATUS_OPTIONS,
   CUSTOMER_TYPE_OPTIONS,

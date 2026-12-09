@@ -140,21 +140,6 @@
                 </Card>
             </div>
 
-            <div class="mb-4 flex flex-col sm:flex-row gap-4 flex-shrink-0 items-stretch">
-                <MeterActivityOverview
-                    class="flex-1 min-w-0"
-                    :active-count="meterActiveCount"
-                    :inactive-count="meterInactiveCount"
-                    :loading="meterActivityLoading"
-                />
-                <TotalVendsKpi
-                    class="flex-1 min-w-0"
-                    :count="totalVendCount"
-                    :total-amount="totalVendAmount"
-                    :loading="transactionsLoading"
-                />
-            </div>
-
             <!-- Charts Section -->
             <div class="flex-1 flex flex-col lg:flex-row gap-6 lg:gap-8 min-h-0">
                 <!-- Combined Utility Spending Trend Chart -->
@@ -277,8 +262,6 @@
 <script>
 import Trend from '~/components/my/charts/Trend.vue'
 import ComplexSpendingBar from '~/components/my/charts/ComplexSpendingBar.vue'
-import MeterActivityOverview from '~/components/my/charts/MeterActivityOverview.vue'
-import TotalVendsKpi from '~/components/my/charts/TotalVendsKpi.vue'
 import {
     customerService,
     unwrapActivityPage,
@@ -292,19 +275,11 @@ definePageMeta({
 export default {
     setup() {
         const { formatMoney } = useCurrency()
-        const { metersWithLastVend, inactive40Days, fetchAndCompute } = useMeterActivity()
-        return {
-            formatMoney,
-            metersWithLastVend,
-            inactive40Days,
-            fetchAndCompute
-        }
+        return { formatMoney }
     },
     components: {
         Trend,
         ComplexSpendingBar,
-        MeterActivityOverview,
-        TotalVendsKpi
     },
     data() {
         return {
@@ -318,8 +293,6 @@ export default {
             expandedRow: null, // Track expanded row index
             summaryData: {}, // Store summary data from API
             kpiMonthOffset: 0, // 0 = current month, -1 = last month, etc.
-            meterActivityLoading: true,
-            transactionsLoading: true
         }
     },
     methods: {
@@ -358,7 +331,6 @@ export default {
             return all
         },
         async getAdminTransactions() {
-            this.transactionsLoading = true
             try {
                 const { startDate, endDate } = this.activityDateParams()
                 const [summaryResult, items] = await Promise.all([
@@ -375,8 +347,6 @@ export default {
                 console.error('Failed to load dashboard activity', err)
                 this.summaryData = {}
                 this.originalTransactions = []
-            } finally {
-                this.transactionsLoading = false
             }
         },
         async getTransactions() {
@@ -480,15 +450,7 @@ export default {
         this.startDate = period.start
         this.endDate = period.end
         this.updateDateRangeFromInputs()
-        this.meterActivityLoading = true
-        try {
-            await Promise.all([
-                this.getTransactions(),
-                this.fetchAndCompute(this.$route.params.customer_id)
-            ])
-        } finally {
-            this.meterActivityLoading = false
-        }
+        await this.getTransactions()
     },
     computed: {
         kpiMonthRange() {
@@ -534,31 +496,6 @@ export default {
             const d = new Date();
             d.setMonth(d.getMonth() + this.kpiMonthOffset);
             return d.toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
-        },
-        meterActivityMeters() {
-            const list = this.metersWithLastVend
-            return Array.isArray(list) ? list : []
-        },
-        meterActiveCount() {
-            return this.meterActivityMeters.filter(m => m && m.isActive).length
-        },
-        meterInactiveCount() {
-            return this.meterActivityMeters.filter(m => m && !m.isActive).length
-        },
-        totalVendCount() {
-            if (!this.originalTransactions || !Array.isArray(this.originalTransactions)) {
-                return 0
-            }
-            return this.originalTransactions.length
-        },
-        totalVendAmount() {
-            if (!this.originalTransactions || !Array.isArray(this.originalTransactions)) {
-                return 0
-            }
-            return this.originalTransactions.reduce((sum, t) => {
-                const n = parseFloat(t?.managedTenderAmount)
-                return sum + (Number.isNaN(n) ? 0 : n)
-            }, 0)
         },
         filteredTransactionsForKPI() {
             if (!this.kpiMonthRange) return this.originalTransactions;
@@ -645,15 +582,7 @@ export default {
         },
         '$route.params.customer_id': {
             async handler() {
-                this.meterActivityLoading = true
-                try {
-                    await Promise.all([
-                        this.getTransactions(),
-                        this.fetchAndCompute(this.$route.params.customer_id, true)
-                    ])
-                } finally {
-                    this.meterActivityLoading = false
-                }
+                await this.getTransactions()
             }
         }
     }

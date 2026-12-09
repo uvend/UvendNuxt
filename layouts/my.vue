@@ -120,6 +120,20 @@
                     </div>
                 </NuxtLink>
                 
+                <NuxtLink
+                    class="menu-item group flex items-center py-3 rounded-xl text-white hover:bg-white/10 hover:shadow-lg font-medium transition-all duration-200"
+                    :class="(sidebarExpanded || (isHovered && !isPinned)) ? 'justify-start px-4' : 'justify-center px-2'"
+                    :to="`/my/${$route.params.customer_id}/complexes`"
+                >
+                    <div class="flex items-center justify-center w-8 h-8 bg-white/10 rounded-lg group-hover:bg-white/20 transition-colors">
+                        <Icon name="lucide:building-2" class="h-5 w-5"/>
+                    </div>
+                    <div v-if="(sidebarExpanded || (isHovered && !isPinned))" class="flex flex-col ml-3">
+                        <span class="text-sm font-medium">Complexes</span>
+                        <span class="text-xs text-blue-200">Sites</span>
+                    </div>
+                </NuxtLink>
+
                 <!-- Admin Navigation - Only show for admin users -->
                 <div 
                     v-if="isAdmin"
@@ -136,65 +150,53 @@
                     </div>
                 </div>
             </nav>
-            
-                         <!-- Customer Support Section -->
-             <div class="p-4 border-t border-blue-500/30">
-                 <a 
-                     href="https://wa.me/27833147484" 
-                     target="_blank" 
-                     rel="noopener"
-                     class="menu-item group flex items-center py-3 rounded-xl text-white bg-green-600/20 hover:bg-green-500/30 hover:shadow-lg font-medium transition-all duration-200 w-full" 
-                     :class="(sidebarExpanded || (isHovered && !isPinned)) ? 'justify-start px-4' : 'justify-center px-2'"
-                 >
-                     <div class="flex items-center justify-center w-8 h-8 bg-green-500/30 rounded-lg group-hover:bg-green-400/40 transition-colors">
-                         <Icon name="lucide:message-circle" class="h-5 w-5"/>
-                     </div>
-                     <div v-if="(sidebarExpanded || (isHovered && !isPinned))" class="flex flex-col ml-3">
-                         <span class="text-sm font-medium">Customer Support</span>
-                         <span class="text-xs text-green-200">WhatsApp Chat</span>
-                     </div>
-                 </a>
-             </div>
-            
-            <!-- User Section at Bottom -->
-            <div v-if="isAdmin" class="p-4 border-t border-blue-500/30">
-                <!-- User Info (when expanded) -->
-                <div v-if="(sidebarExpanded || (isHovered && !isPinned))" class="mb-3 p-3 bg-white/5 rounded-lg hover:cursor-pointer"
-                    @click="goToCustomerSelection"
-                >
-                    <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 bg-white/20 rounded-full flex justify-center items-center">
-                            <Icon name="lucide:user" class="h-4 w-4 text-white" />
-                        </div>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-sm font-medium text-white truncate">Customer Portal</p>
-                            <p class="text-xs text-blue-200 truncate">Utility Management</p>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Logout Button -->
-            </div>
-            <button 
-                class="menu-item group flex items-center py-3 rounded-xl text-white hover:bg-red-500/20 hover:shadow-lg font-medium transition-all duration-200 w-full" 
-                :class="(sidebarExpanded || (isHovered && !isPinned)) ? 'justify-start px-4' : 'justify-center px-2'"
-                @click="logout"
-            >
-                <div class="flex items-center justify-center w-8 h-8 bg-red-500/20 rounded-lg group-hover:bg-red-500/30 transition-colors">
-                    <Icon name="lucide:log-out" class="h-5 w-5"/>
-                </div>
-                <div v-if="(sidebarExpanded || (isHovered && !isPinned))" class="flex flex-col ml-3">
-                    <span class="text-sm font-medium">Logout</span>
-                    <span class="text-xs text-blue-200">Sign out</span>
-                </div>
-            </button>
         </aside>
-        <main class="flex-1 flex flex-col bg-gray-50">
+        <main class="flex-1 flex flex-col min-w-0 bg-gray-50">
+            <header class="flex items-center justify-end px-6 lg:px-8 h-14 shrink-0 bg-white border-b border-gray-200">
+                <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                        <button
+                            type="button"
+                            class="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-700 ring-1 ring-gray-200 hover:bg-gray-200 transition-colors"
+                            title="Account"
+                        >
+                            <Icon name="lucide:circle-user" class="h-6 w-6" />
+                        </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" class="w-48">
+                        <DropdownMenuItem
+                            v-if="isAdmin"
+                            class="cursor-pointer gap-2"
+                            @click="goToCustomerSelection"
+                        >
+                            <Icon name="lucide:user" class="h-4 w-4" />
+                            Customer Portal
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator v-if="isAdmin" />
+                        <DropdownMenuItem
+                            class="cursor-pointer gap-2 text-red-600 focus:text-red-600"
+                            @click="logout"
+                        >
+                            <Icon name="lucide:log-out" class="h-4 w-4" />
+                            Logout
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </header>
             <div class="flex-1 overflow-auto">
                 <slot />
             </div>
             <InactiveMetersPopupTrigger v-if="$route.params.customer_id" />
         </main>
+        <a
+            href="https://wa.me/27833147484"
+            target="_blank"
+            rel="noopener"
+            title="Customer Support — WhatsApp"
+            class="fixed bottom-6 right-6 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg hover:bg-[#1ebe5d] transition-colors"
+        >
+            <Icon name="lucide:message-circle" class="h-7 w-7" />
+        </a>
     </div>
 </template>
 <script>
@@ -243,13 +245,15 @@ export default{
             // Leaving the portal must drop X-Act-As-Customer for subsequent vendease calls.
             clearActAsCustomerPublicId()
         },
-        goToAdmin() {
-            // Store the current customer ID before navigating to admin
+        rememberCustomerAndLeavePortal() {
             const currentCustomerId = this.$route.params.customer_id;
             if (currentCustomerId) {
                 localStorage.setItem('lastCustomerId', currentCustomerId);
             }
             this.leavePortalClearActAs()
+        },
+        goToAdmin() {
+            this.rememberCustomerAndLeavePortal()
             this.$router.push('/admin/account');
         },
         goToCustomerSelection(){
