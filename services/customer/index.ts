@@ -73,6 +73,13 @@ export type {
   AdminComplexGroupListQuery,
 } from './complex'
 export {
+  listCustomerComplexGroups,
+  createCustomerComplexGroup,
+  updateCustomerComplexGroup,
+  getCustomerDisplayName,
+} from './complex-groups'
+export type { CustomerComplexGroup } from './complex-groups'
+export {
   ACCOUNT_STATUS_OPTIONS,
   CUSTOMER_TYPE_OPTIONS,
   TITLE_OPTIONS,

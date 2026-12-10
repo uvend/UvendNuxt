@@ -54,6 +54,10 @@ export {
   labelForAccountStatus,
   labelForCustomerType,
   labelForTitle,
+  listCustomerComplexGroups,
+  createCustomerComplexGroup,
+  updateCustomerComplexGroup,
+  getCustomerDisplayName,
 } from './customer'
 export type {
   ComplexVend,
