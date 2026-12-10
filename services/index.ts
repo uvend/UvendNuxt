@@ -43,6 +43,10 @@ export {
   labelForAccountStatus,
   labelForCustomerType,
   labelForTitle,
+  listCustomerComplexGroups,
+  createCustomerComplexGroup,
+  updateCustomerComplexGroup,
+  getCustomerDisplayName,
 } from './customer'
 export { getTenantByMeter, updateTenantByMeter } from './installations'
 export { mpesaService } from './mpesa'

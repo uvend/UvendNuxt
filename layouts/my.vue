@@ -89,6 +89,21 @@
                         <span class="text-xs text-blue-200">Manage Devices</span>
                     </div>
                 </NuxtLink>
+
+                <!-- Complex groups -->
+                <NuxtLink
+                    class="menu-item group flex items-center px-4 py-3 rounded-xl text-white hover:bg-white/10 hover:shadow-lg font-medium transition-all duration-200"
+                    :class="(sidebarExpanded || (isHovered && !isPinned)) ? 'justify-start' : 'justify-center'"
+                    :to="`/my/${$route.params.customer_id}/complex-groups`"
+                >
+                    <div class="flex items-center justify-center w-8 h-8 bg-white/10 rounded-lg group-hover:bg-white/20 transition-colors">
+                        <Icon name="lucide:layers" class="h-5 w-5"/>
+                    </div>
+                    <div v-if="(sidebarExpanded || (isHovered && !isPinned))" class="flex flex-col ml-3">
+                        <span class="text-sm font-medium">Complex groups</span>
+                        <span class="text-xs text-blue-200">Groups</span>
+                    </div>
+                </NuxtLink>
                 
                 <!-- Statement -->
                 <NuxtLink 
