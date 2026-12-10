@@ -35,6 +35,17 @@ export {
   updateAdminCustomer,
   listAdminCustomerGroups,
   fetchAllAdminCustomerGroups,
+  listAdminCustomerComplexes,
+  getAdminComplex,
+  createAdminComplex,
+  updateAdminComplex,
+  listAdminComplexGroups,
+  fetchAllAdminComplexGroups,
+  emptyComplexVend,
+  normalizeSurchargeIds,
+  DEFAULT_COMPLEX_SURCHARGE_ID,
+  MAX_COMPLEX_SURCHARGES,
+  FREE_TOKEN_OPTIONS,
   vendeaseErrorStatus,
   vendeaseErrorMessage,
   ACCOUNT_STATUS_OPTIONS,
@@ -44,6 +55,35 @@ export {
   labelForCustomerType,
   labelForTitle,
 } from './customer'
+export type {
+  ComplexVend,
+  AdminComplexListItem,
+  AdminComplexDetail,
+  AdminComplexInput,
+  AdminComplexGroupListItem,
+  AdminComplexListQuery,
+  AdminComplexGroupListQuery,
+} from './customer'
+export { listAdminTariffs, fetchAllAdminTariffsByUtility } from './tariffs'
+export type { AdminTariffListQuery, AdminTariffListItem } from './tariffs'
+export {
+  listAdminSurcharges,
+  fetchAllAdminSurcharges,
+  normalizeCatalogItem,
+  buildSurchargeTree,
+  buildCatalogPickerTree,
+  filterCatalogForPicker,
+  canAddSurcharge,
+  formatSurchargeLeafLabel,
+  formatSurchargeLeafFallback,
+  BENEFICIARY_OPTIONS,
+  UTILITY_OPTIONS,
+  SURCHARGE_METHOD_PERCENT,
+  SURCHARGE_METHOD_FIXED,
+  PERIOD_MONTHLY,
+  PERIOD_EACH_TRANSACTION,
+} from './surcharge'
+export type { SurchargeCatalogItem, SurchargeTreeNode, AdminSurchargeListQuery } from './surcharge'
 export { getTenantByMeter, updateTenantByMeter } from './installations'
 export { mpesaService } from './mpesa'
 export { aeonService } from './aeon'
