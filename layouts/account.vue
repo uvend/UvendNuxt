@@ -61,6 +61,15 @@
                     <Icon name="lucide:zap" class="mr-2 h-5 w-5" />
                     <p class="">Aeon</p>
                 </NuxtLink>
+                <a
+                    href="https://uptime.uatvend.co.za"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="menu-item flex items-center px-3 py-2 rounded-md text-white hover:bg-blue-600 font-medium"
+                >
+                    <Icon name="lucide:activity" class="mr-2 h-5 w-5" />
+                    <p class="">Uptime Kuma</p>
+                </a>
             </nav>
             <ul>
             </ul>
