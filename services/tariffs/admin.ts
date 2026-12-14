@@ -54,7 +54,7 @@ export async function listAdminTariffs(params: AdminTariffListQuery = {}) {
   return unwrapList<AdminTariffListItem>(result)
 }
 
-export async function fetchAllAdminTariffsByUtility(utilitytype: 0 | 1, maxPages = 20) {
+export async function fetchAllAdminTariffsByUtility(utilitytype: 0 | 1 | 2, maxPages = 20) {
   const limit = 100
   let page = 1
   let total = Infinity
