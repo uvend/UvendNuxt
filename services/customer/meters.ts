@@ -32,6 +32,7 @@ export async function getMyInstallations(params: {
   page?: number
   limit?: number
   meternumber?: string
+  q?: string
 } = {}) {
   return portalMeFetch('installations', {
     method: 'GET',
@@ -39,6 +40,7 @@ export async function getMyInstallations(params: {
       page: params.page ?? 1,
       limit: params.limit ?? 25,
       ...(params.meternumber ? { meternumber: params.meternumber } : {}),
+      ...(params.q ? { q: params.q } : {}),
     },
   })
 }

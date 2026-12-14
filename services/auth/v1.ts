@@ -75,6 +75,7 @@ export async function getVendeaseMe() {
 }
 
 const CUSTOMERS_WRITE = 'customers:write'
+const INSTALLATIONS_WRITE = 'installations:write'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -171,24 +172,24 @@ function httpStatus(error: unknown): number | null {
 }
 
 /**
- * Whether the current admin Bearer may POST/PATCH `/customers`.
+ * Whether the current admin Bearer includes a write permission.
  *
  * Probe: permission codes on `GET /identity/auth/me` when the session includes them.
  * Otherwise role codes on that payload, or `GET /identity/admin-users/{id}/roles`
- * (MYV-65) plus `GET /identity/roles/{roleCode}` permission codes (MYV-68).
- * Seeded `admin_super` includes `customers:write`. Seeded `admin_readonly` does not.
+ * plus `GET /identity/roles/{roleCode}` permission codes.
+ * Seeded `admin_super` includes the write codes. Seeded `admin_readonly` does not.
  *
  * Fallback: if the session has no codes and those role routes 403/404, writes stay
  * off so a readonly admin never fires a write. A later 403 on save still disables
  * Add/Edit when a probe was too generous.
  */
-export async function hasCustomersWriteAccess(): Promise<boolean> {
+async function hasPermissionCode(permission: string): Promise<boolean> {
   const base = getVendeaseUrl()
   if (!base) return false
 
   const me = await getVendeaseMe()
   const direct = permissionCodesFrom(me)
-  if (direct) return direct.includes(CUSTOMERS_WRITE)
+  if (direct) return direct.includes(permission)
 
   let roles = roleCodesFrom(me)
   let assignedPermissions: string[] = []
@@ -198,14 +199,22 @@ export async function hasCustomersWriteAccess(): Promise<boolean> {
     assignedPermissions = assigned.permissions
   }
   if (roles.includes('admin_super')) return true
-  if (assignedPermissions.includes(CUSTOMERS_WRITE)) return true
+  if (assignedPermissions.includes(permission)) return true
 
   for (const code of roles) {
     if (code === 'admin_readonly') continue
     const permissions = await loadRolePermissionCodes(base, code)
-    if (permissions?.includes(CUSTOMERS_WRITE)) return true
+    if (permissions?.includes(permission)) return true
   }
   return false
+}
+
+export async function hasCustomersWriteAccess(): Promise<boolean> {
+  return hasPermissionCode(CUSTOMERS_WRITE)
+}
+
+export async function hasInstallationsWriteAccess(): Promise<boolean> {
+  return hasPermissionCode(INSTALLATIONS_WRITE)
 }
 
 async function loadAssignedRoles(
