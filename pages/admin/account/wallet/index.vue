@@ -321,14 +321,14 @@ async function fetchAccounts() {
         }
 
         const url = trimmedSearch
-            ? `${WALLET_API_URL}/admin/accounts/search`
-            : `${WALLET_API_URL}/admin/accounts`
+            ? 'accounts/search'
+            : 'accounts'
 
         if (trimmedSearch) {
             params.search = trimmedSearch
         }
 
-        const response = await useWalletAuthFetch(url, { params })
+        const response = await useWalletAdminFetch(url, { params })
 
         if (response?.accounts) {
             accounts.value = response.accounts

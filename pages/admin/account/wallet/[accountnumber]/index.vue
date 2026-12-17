@@ -467,8 +467,8 @@ async function fetchMeters() {
     if (!account.value) return
     tableLoading.value = true
     try {
-        const response = await useWalletAuthFetch(
-            `${WALLET_API_URL}/admin/accounts/${encodeURIComponent(accountNumber.value)}/meters`
+        const response = await useWalletAdminFetch(
+            `accounts/${encodeURIComponent(accountNumber.value)}/meters`
         )
         meters.value = response?.meters ?? []
     } catch (error) {
@@ -483,8 +483,8 @@ async function fetchAccount() {
     isLoading.value = true
     account.value = null
     try {
-        const response = await useWalletAuthFetch(
-            `${WALLET_API_URL}/admin/accounts/${encodeURIComponent(accountNumber.value)}`
+        const response = await useWalletAdminFetch(
+            `accounts/${encodeURIComponent(accountNumber.value)}`
         )
         if (response?.account) {
             account.value = response
@@ -508,10 +508,10 @@ async function fetchTableData() {
             page: tableCurrentPage.value,
             limit: tableLimit.value,
         }
-        const base = `${WALLET_API_URL}/admin/accounts/${encodeURIComponent(accountNumber.value)}`
+        const base = `accounts/${encodeURIComponent(accountNumber.value)}`
 
         if (activeTab.value === 'transactions') {
-            const response = await useWalletAuthFetch(`${base}/transactions`, { params })
+            const response = await useWalletAdminFetch(`${base}/transactions`, { params })
             transactions.value = response?.transactions ?? []
             tableTotal.value = response?.total ?? 0
             tableTotalPages.value = response?.totalPages ?? 0
@@ -521,7 +521,7 @@ async function fetchTableData() {
             if (paymentMethodFilter.value !== 'all') {
                 params.method = paymentMethodFilter.value
             }
-            const response = await useWalletAuthFetch(`${base}/payments`, { params })
+            const response = await useWalletAdminFetch(`${base}/payments`, { params })
             applyAvailablePaymentMethods(response?.availableMethods)
             payments.value = response?.payments ?? []
             tableTotal.value = response?.total ?? 0

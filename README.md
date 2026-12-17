@@ -34,6 +34,21 @@ See [docs/dev-setup.md](docs/dev-setup.md) when that runbook is on your branch.
 | `pnpm run dev:host` | Dev server bound for LAN access |
 | `pnpm build` | Production build |
 | `pnpm preview` | Preview production build |
+| `pnpm test` | Unit tests (Node test runner) |
+
+## Wallet admin proxy
+
+
+
+Set these on the Nuxt server (see `docker-compose.example.yml`):
+
+| Variable | Purpose |
+|----------|---------|
+| `WALLET_ADMIN_KEY` | Shared secret with wallet API. Required; 
+| `WALLET_API_URL` | Wallet API base URL |
+| `VEND_URL` | Vend API base URL |
+
+
 
 ## Docker
 

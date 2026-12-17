@@ -6,6 +6,10 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - PORT=${PORT:-3002}
+    
+      - WALLET_ADMIN_KEY=${WALLET_ADMIN_KEY}
+      - WALLET_API_URL=${WALLET_API_URL}
+      - VEND_URL=${VEND_URL}
     restart: unless-stopped
     env_file:
       - .env
