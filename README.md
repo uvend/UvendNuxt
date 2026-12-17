@@ -34,6 +34,21 @@ See [docs/dev-setup.md](docs/dev-setup.md) when that runbook is on your branch.
 | `pnpm run dev:host` | Dev server bound for LAN access |
 | `pnpm build` | Production build |
 | `pnpm preview` | Preview production build |
+| `pnpm test` | Unit tests (Node test runner) |
+
+## Wallet admin proxy
+
+Admin wallet screens call `/api/wallet-admin/*` on the Nuxt server. That route checks Vend `ValidateUser` for `userType === 'Administration'`, then forwards to the wallet API with server-side `X-Wallet-Admin-Key`.
+
+Set these on the Nuxt server (see `docker-compose.example.yml`):
+
+| Variable | Purpose |
+|----------|---------|
+| `WALLET_ADMIN_KEY` | Shared secret with wallet API. Required; without it every admin wallet call returns 401. |
+| `WALLET_API_URL` | Wallet API base URL |
+| `VEND_URL` | Vend API base URL for `ValidateUser` |
+
+Deploy this Nuxt change (with `WALLET_ADMIN_KEY` set) before wallet API auth on `/admin`, or the admin wallet screens will get 401/403.
 
 ## Docker
 

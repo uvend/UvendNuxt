@@ -12,8 +12,8 @@ export default async function fetch<T>(path: string, options: any = {}): Promise
             ...rest,
             query: params ?? rest.query,
             headers: {
-                Authorization: `Basic ${token}`,
                 ...headers,
+                Authorization: `Basic ${token}`,
             },
         })
     } catch (error: any) {
