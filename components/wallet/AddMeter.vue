@@ -65,7 +65,7 @@ export default{
     computed: {
         meterApiBase() {
             if (this.accountNumber) {
-                return `${WALLET_API_URL}/admin/accounts/${encodeURIComponent(this.accountNumber)}/meter`
+                return `accounts/${encodeURIComponent(this.accountNumber)}/meter`
             }
             return `${WALLET_API_URL}/meter`
         },
@@ -79,9 +79,13 @@ export default{
         },
     },
     methods:{
+        fetchMeter(url, options) {
+            if (this.accountNumber) return useWalletAdminFetch(url, options)
+            return useWalletAuthFetch(url, options)
+        },
         async validateMeterNumber(){
             this.isLoading = true
-            const response = await useWalletAuthFetch(`${this.meterApiBase}/valid`, {
+            const response = await this.fetchMeter(`${this.meterApiBase}/valid`, {
                 ...this.meterRequestOptions,
                 params: {
                     meterNumber : this.meterNumber
@@ -100,7 +104,7 @@ export default{
         },
         async addNewMeter(){
           this.isLoading = true
-          const response = await useWalletAuthFetch(this.meterApiBase, {
+          const response = await this.fetchMeter(this.meterApiBase, {
             ...this.meterRequestOptions,
             method: "POST",
             body: {

@@ -8,7 +8,8 @@
     "dev:host": "nuxt dev --host",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "test": "node --test test/**/*.test.mjs"
   },
   "dependencies": {
     "@nuxt/icon": "^1.10.3",
